@@ -31,7 +31,6 @@ public static class SemanticKernelSetup
 
         services.AddDocumentIngestion<SemanticKernelEmbeddings>(storageRoot);
         services.AddScoped<IVectorStore, VectorStoreRepository>();
-        services.AddScoped<IRagService, RagOrchestrator>();
         services.AddHttpClient<IDiagramClient, KrokiDiagramClient>(client =>
             client.BaseAddress = new Uri("https://kroki.io/"))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })

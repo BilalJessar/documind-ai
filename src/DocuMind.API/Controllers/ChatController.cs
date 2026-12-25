@@ -2,12 +2,14 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using DocuMind.Application.Abstractions;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace DocuMind.API.Controllers;
 
 public sealed record ChatRequest([Required, StringLength(4000)] string Question, Guid? DocumentId = null);
 
 [ApiController]
+[EnableRateLimiting("chat")]
 [Route("api/chat")]
 public sealed class ChatController(IRagService rag, IDiagramClient diagrams) : ControllerBase
 {
@@ -27,7 +29,7 @@ public sealed class ChatController(IRagService rag, IDiagramClient diagrams) : C
         await foreach (var chunk in rag.StreamAsync(request.Question.Trim(), request.DocumentId, cancellationToken))
         {
             var data = chunk.Citations is null
-                ? JsonSerializer.Serialize(new { text = chunk.Text }, JsonOptions)
+                ? JsonSerializer.Serialize(new { text = chunk.Text, answerSource = chunk.AnswerSource }, JsonOptions)
                 : JsonSerializer.Serialize(chunk.Citations, JsonOptions);
             var eventName = chunk.Citations is null ? "token" : "[CITATIONS]";
             await Response.WriteAsync($"event: {eventName}\ndata: {data}\n\n", cancellationToken);

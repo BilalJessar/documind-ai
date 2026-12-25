@@ -6,6 +6,51 @@ A .NET 8 backend for asking questions about contracts and company policies. It r
 
 Keep private planning documents under `master-prompt-doc/`. The root ignore rule excludes this directory from normal Git adds.
 
+## Try it on Windows
+
+Use .NET 8 SDK, Docker Desktop with Linux containers, Python 3.9 or newer and [Ollama](https://ollama.com/download/windows). The Python helper uses only the standard library and the Windows curl executable. Run from the repository root with Docker Desktop open.
+
+```powershell
+py scripts/local.py
+```
+
+The launcher starts PostgreSQL and Redis, builds the API, applies migrations and starts Ollama when needed. It uses an existing portable installation under `.local/ollama` if present. It pulls missing models on first use. The default local demo uses `nomic-embed-text` and `llama3.2:1b-instruct-q4_K_M` to limit memory use. Override the chat model with `DOCUMIND_CHAT_MODEL`.
+
+Once the API is listening, check [health](http://127.0.0.1:5080/health) and open [Swagger UI](http://127.0.0.1:5080/swagger). Run this command in another terminal for a live model check.
+
+```powershell
+py scripts/local.py test
+```
+
+It uploads [a fictional two-page PDF](samples/payment-policy.pdf), waits for processing, checks for 45 days and a page 2 citation, then deletes its own upload. If you already uploaded that exact file, the API returns a duplicate conflict. Remove your copy before running the automatic check. Press Ctrl+C in the first terminal to stop the API. Use `docker compose stop` to stop the local database and cache.
+
+### Test your own file in Swagger
+
+1. Open `POST /api/documents`, select **Try it out**, choose a PDF, DOCX or TXT file and select **Execute**. Copy the returned `id`.
+2. Use `GET /api/documents/{id}` to check processing. Wait for `Completed` or read the error if it fails.
+3. Open `POST /api/chat/ask`. Enter your question and replace the example UUID with the returned ID.
+
+```json
+{
+  "documentId": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+  "question": "Within how many days is payment due after receiving the invoice?"
+}
+```
+
+Try a general question such as `What is the capital of Japan?` with the same document ID. Check `answerSource` to see which information the model used.
+
+Use this API only on a trusted local machine. There is no user authentication or document isolation. Uploaded files and extracted text stay on disk until deleted. Redis caches cited JSON answers for 15 minutes. Changes to the completed document set invalidate the relevant cache keys. Obsolete entries expire within that window. General answers and streaming responses bypass cache writes.
+
+| Request | Behavior |
+| --- | --- |
+| `POST /api/documents` | Multipart field `file`, up to 25 MiB. Returns 202 and a status URL, 400 for invalid files, 409 for duplicate content, or 413 for oversized files. |
+| `GET /api/documents?page=1&pageSize=20` | Newest first, up to 100 items per page. |
+| `GET /api/documents/{id}` | Status, chunk count, file metadata and diagnostics. |
+| `DELETE /api/documents/{id}` | Removes the upload and its chunks. Returns 204, or 404 for an unknown ID. |
+| `GET /health` | Checks the document table, Redis ping and Ollama connectivity. Returns 503 on dependency failure. |
+
+The three chat routes share a limit of 20 requests per IP per minute. HTTP 429 includes a `Retry-After` header. Use the `X-Correlation-ID` response header to find the corresponding request log. Swagger is available in Development.
+
 ## Project layout
 
 | Project | Responsibility |
@@ -13,8 +58,8 @@ Keep private planning documents under `master-prompt-doc/`. The root ignore rule
 | Domain | Document lifecycle, chunks, chat records and result types. No external dependencies. |
 | Application | Ingestion and chat contracts and a bounded queue for 100 document IDs. |
 | Infrastructure | File readers, worker, pgvector retrieval, Semantic Kernel chat and embeddings. |
-| API | ASP.NET Core chat routes and EF Core startup project. Document management is scheduled for Stage 4. |
-| UnitTests and IntegrationTests | xUnit tests and isolated PostgreSQL containers. |
+| API | ASP.NET Core documents, chat, Swagger, request limits and dependency checks. |
+| UnitTests and IntegrationTests | xUnit tests with isolated PostgreSQL and Redis containers. |
 
 ## Build and test
 
@@ -40,7 +85,7 @@ The integration suite starts a disposable database and uses deterministic test v
 
 ## Start the development database
 
-Compose currently runs PostgreSQL 16 with pgvector. It listens on the loopback interface on port 55432 by default. The first command creates an ignored local password file only if needed. Keep the password with the database volume.
+For manual startup without the helper, Compose runs PostgreSQL 16 with pgvector on loopback port 55432 and Redis on 56379. The first command creates an ignored local password file only if needed. Keep the password with the database volume.
 
 ```powershell
 if (!(Test-Path .env)) {
@@ -48,11 +93,11 @@ if (!(Test-Path .env)) {
 }
 $password = (Get-Content .env | Where-Object { $_ -like 'DOCUMIND_DB_PASSWORD=*' }).Split('=', 2)[1]
 $env:ConnectionStrings__DefaultConnection = "Host=127.0.0.1;Port=55432;Database=documind;Username=documind_user;Password=$password"
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres redis
 dotnet ef database update --project src/DocuMind.Infrastructure --startup-project src/DocuMind.API
 ```
 
-Use `docker compose stop postgres` to stop the service while retaining its data.
+Use `docker compose stop` to stop both services while retaining PostgreSQL data.
 
 ## Ingestion behavior
 
@@ -70,6 +115,7 @@ Start the development database above. With Ollama running on the host, use the s
 ```powershell
 ollama pull nomic-embed-text
 ollama pull llama3.2
+$env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet run --project src/DocuMind.API --urls http://127.0.0.1:5080
 ```
 
@@ -81,15 +127,26 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5080/api/chat/ask -Body $bo
 $body | curl.exe -N -H "Content-Type: application/json" --data-binary "@-" http://127.0.0.1:5080/api/chat/stream
 ```
 
-An empty database returns a no-evidence answer with an empty citation list. The upload endpoint comes in Stage 4. To exercise ingestion and chat with sample data before that, run `dotnet test --filter FullyQualifiedName~ChatApiTests`. The test data stays in its disposable database.
+Ask in your own words. The API searches completed documents first. It returns `answerSource` with each JSON answer and each streaming token.
+
+| Source | How to interpret the answer |
+| --- | --- |
+| `document` | The answer includes references to retrieved excerpts. Check the cited pages for accuracy. |
+| `general_ai` | The answer begins with **General AI (not from your uploaded documents)** and has an empty citation list. The model may ask for details if it cannot verify a file-specific fact. |
+
+If there are no completed files in scope, no matching excerpts or no valid cited answer, the API asks the configured chat model in a fresh conversation. Only your question and general instructions go into this second request. A general response can also mean retrieval missed a passage. It does not establish that a fact is absent from the file.
+
+To test both sources using the simulated server, run `dotnet test tests/DocuMind.IntegrationTests --filter FullyQualifiedName~ChatApiTests`.
 
 | POST route | Result |
 | --- | --- |
-| `/api/chat/ask` | JSON answer and cited chunks with document ID, filename, page, snippet and similarity. |
-| `/api/chat/stream` | SSE `token` events with JSON text deltas and a final `[CITATIONS]` event containing a JSON array. |
+| `/api/chat/ask` | JSON fields `answer`, `answerSource` and `citations`. Each citation includes document ID, filename, page, snippet and similarity. |
+| `/api/chat/stream` | SSE `token` events with `text` and `answerSource`, then a final `[CITATIONS]` event containing a JSON array. |
 | `/api/chat/diagram` | When enabled, downloads an SVG of the cited process steps. Returns 404 when disabled and 422 when no evidence is found. |
 
-The default cosine distance threshold is strictly below 0.45. Search returns up to five matches and breaks distance ties using lexical relevance. The model identifies sources by number. The application resolves those numbers to stored metadata and omits lines with unknown source numbers. Review the excerpts to verify the meaning of each claim.
+For a brief overview, select one completed document with `documentId`. When ordinary retrieval finds no matches, the API compares the question's meaning to summary, general conversation and detail concepts. If it identifies a summary request and only one file is in scope, it samples up to five excerpts across the file. This can miss details. Ask a specific follow-up for individual clauses or facts.
+
+Factual questions use a cosine distance threshold strictly below 0.45 by default. Search returns up to five matches and breaks distance ties using lexical relevance. The model identifies sources by number. The application resolves those numbers to stored metadata and omits lines with unknown source numbers. Review the excerpts to verify the meaning of each claim.
 
 ## AI settings and data sharing
 

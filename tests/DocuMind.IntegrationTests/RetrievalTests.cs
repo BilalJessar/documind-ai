@@ -47,6 +47,12 @@ public class RetrievalTests(PostgresFixture fixture)
         Assert.All(scoped, c => Assert.Equal("a.txt", c.FileName));
         Assert.Empty(await store.SearchAsync(Vector(0, 1), "Other", b.Id, default));
         Assert.Empty(await store.SearchAsync(Vector(1, 0), "Payment", Guid.NewGuid(), default));
+        var overview = await store.GetOverviewAsync(Vector(-1, 0), a.Id, default);
+        Assert.Equal(new[] { 1, 3, 4, 6, 7 }, overview.Select(c => c.PageNumber));
+        Assert.All(overview, c => Assert.Equal(a.Id, c.DocumentId));
+        Assert.Single(await store.GetOverviewAsync(Vector(0, 1), b.Id, default));
+        Assert.Empty(await store.GetOverviewAsync(Vector(1, 0), pending.Id, default));
+        Assert.Empty(await store.GetOverviewAsync(Vector(1, 0), Guid.NewGuid(), default));
         db.Documents.RemoveRange(a, b, pending);
         await db.SaveChangesAsync();
     }

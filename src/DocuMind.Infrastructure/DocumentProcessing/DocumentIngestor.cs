@@ -35,7 +35,8 @@ public sealed class DocumentIngestor(
         {
             var extractor = extractors.SingleOrDefault(e => e.ContentType == document.ContentType)
                 ?? throw new InvalidDataException("Unsupported content type.");
-            using var input = File.OpenRead(storage.PathFor(document.Id));
+            using var input = new FileStream(storage.PathFor(document.Id), FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete);
             var chunks = extractor.Extract(input, cancellationToken).SelectMany(chunker.Split);
             var index = 0;
 

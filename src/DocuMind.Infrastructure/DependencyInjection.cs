@@ -21,6 +21,7 @@ public static class DependencyInjection
     {
         services.AddSingleton(new DocumentStorage(storageRoot));
         services.AddSingleton<IIngestionQueue, IngestionQueue>();
+        services.AddScoped<IDocumentService, DocumentService>();
         services.AddSingleton<ITextExtractor, PdfPigTextExtractor>();
         services.AddSingleton<ITextExtractor, DocxTextExtractor>();
         services.AddSingleton<ITextExtractor, TxtTextExtractor>();
