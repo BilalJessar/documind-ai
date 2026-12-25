@@ -1,0 +1,46 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.Domain", "src\DocuMind.Domain\DocuMind.Domain.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B000}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.Application", "src\DocuMind.Application\DocuMind.Application.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B001}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.Infrastructure", "src\DocuMind.Infrastructure\DocuMind.Infrastructure.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B002}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.API", "src\DocuMind.API\DocuMind.API.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B003}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.UnitTests", "tests\DocuMind.UnitTests\DocuMind.UnitTests.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B004}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.IntegrationTests", "tests\DocuMind.IntegrationTests\DocuMind.IntegrationTests.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B005}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B000}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B000}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B000}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B000}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B001}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B002}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B003}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B003}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B004}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B004}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B004}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B004}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

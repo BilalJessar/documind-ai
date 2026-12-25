@@ -1,0 +1,20 @@
+name: documind
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: documind
+      POSTGRES_USER: documind_user
+      POSTGRES_PASSWORD: ${DOCUMIND_DB_PASSWORD:?Set DOCUMIND_DB_PASSWORD before starting PostgreSQL}
+    ports:
+      - "127.0.0.1:${DOCUMIND_DB_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-pgvector.sql:/docker-entrypoint-initdb.d/10-pgvector.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U documind_user -d documind"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+volumes:
+  pgdata:

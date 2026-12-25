@@ -1,0 +1,82 @@
+using DocuMind.Application.Abstractions;
+using DocuMind.Domain.Entities;
+using DocuMind.Domain.Enums;
+using DocuMind.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace DocuMind.Infrastructure.DocumentProcessing;
+
+public sealed class DocumentIngestor(
+    ApplicationDbContext db,
+    IEnumerable<ITextExtractor> extractors,
+    ITextChunker chunker,
+    IEmbeddingGenerator embeddings,
+    DocumentStorage storage)
+{
+    private const int BatchSize = 10;
+
+    public async Task ProcessAsync(Guid documentId, CancellationToken cancellationToken)
+    {
+        var document = await db.Documents.FindAsync([documentId], cancellationToken);
+        if (document?.Status != DocumentStatus.Pending) return;
+
+        document.MarkAsProcessing();
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another worker claimed the same document, or it was deleted.
+            return;
+        }
+
+        try
+        {
+            var extractor = extractors.SingleOrDefault(e => e.ContentType == document.ContentType)
+                ?? throw new InvalidDataException("Unsupported content type.");
+            using var input = File.OpenRead(storage.PathFor(document.Id));
+            var chunks = extractor.Extract(input, cancellationToken).SelectMany(chunker.Split);
+            var index = 0;
+
+            foreach (var batch in chunks.Chunk(BatchSize))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var vectors = await embeddings.GenerateAsync(batch.Select(c => c.Content).ToArray(), cancellationToken);
+                if (vectors.Count != batch.Length)
+                    throw new InvalidDataException("Unexpected number of embeddings.");
+
+                for (var i = 0; i < batch.Length; i++)
+                {
+                    var chunk = batch[i];
+                    db.DocumentChunks.Add(new DocumentChunk(document.Id, index++, chunk.PageNumber,
+                        chunk.Content, chunk.TokenCount, vectors[i]));
+                }
+            }
+
+            if (index == 0) throw new InvalidDataException("No readable text.");
+            document.MarkAsCompleted(index);
+            // A single EF Core transaction publishes the chunks and completed status together.
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // Discard staged chunks and any uncommitted state before recording the failure.
+            db.ChangeTracker.Clear();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var failed = await db.Documents.FindAsync([documentId], timeout.Token);
+            if (failed?.Status == DocumentStatus.Processing)
+            {
+                failed.MarkAsFailed(ex switch
+                {
+                    OperationCanceledException => "Processing interrupted.",
+                    FileNotFoundException => "Source file missing.",
+                    InvalidDataException => "Invalid document or embedding response.",
+                    _ => "Document processing failed."
+                });
+                await db.SaveChangesAsync(timeout.Token);
+            }
+            throw;
+        }
+    }
+}

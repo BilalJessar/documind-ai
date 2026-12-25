@@ -1,0 +1,31 @@
+# Private source documents
+/master-prompt-doc/
+
+# Build and test output
+[Bb]in/
+[Oo]bj/
+TestResults/
+artifacts/
+coverage*/
+*.trx
+*.nupkg
+*.log
+
+# Local configuration and uploads
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.Local.json
+/uploads/
+.local/
+*.pfx
+
+# Editors
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
