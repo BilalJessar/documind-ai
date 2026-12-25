@@ -7,11 +7,16 @@ using Testcontainers.PostgreSql;
 
 namespace DocuMind.IntegrationTests;
 
+[CollectionDefinition("PostgreSQL")]
+public class PostgresCollection : ICollectionFixture<PostgresFixture> { }
+
 public sealed class PostgresFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("pgvector/pgvector:pg16").Build();
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("documind-tests-");
     public ServiceProvider Services { get; private set; } = null!;
+    public string ConnectionString => _database.GetConnectionString();
+    public string StorageRoot => _directory.FullName;
 
     public async Task InitializeAsync()
     {

@@ -11,7 +11,8 @@ using Microsoft.Extensions.Hosting;
 
 namespace DocuMind.IntegrationTests;
 
-public class IngestionTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+[Collection("PostgreSQL")]
+public class IngestionTests(PostgresFixture fixture)
 {
     private static async Task<Document> SaveUploadAsync(IServiceProvider services, string text)
     {
