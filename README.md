@@ -2,8 +2,6 @@
 
 A .NET 8 backend for asking questions about contracts and company policies. The first two stages cover the solution structure and background processing of PDF, DOCX and TXT documents.
 
-See the [roadmap](roadmap.md) for stage plans and the [progress log](progress.md) for the latest work and next task.
-
 Keep private planning documents under `master-prompt-doc/`. The root ignore rule excludes this directory from normal Git adds.
 
 ## Project layout
