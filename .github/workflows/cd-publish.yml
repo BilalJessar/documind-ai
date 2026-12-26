@@ -51,6 +51,13 @@ jobs:
           curl -fsS http://127.0.0.1:5080/swagger/v1/swagger.json -o /dev/null
           python3 scripts/local.py test
 
+      - name: Ensure Skopeo is available
+        run: |
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends skopeo
+          fi
+
       - name: Publish the verified image pair to GHCR
         shell: bash
         env:
@@ -63,15 +70,23 @@ jobs:
             echo "Skipped publishing a superseded commit." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          trap 'docker logout ghcr.io' EXIT
+          auth="$RUNNER_TEMP/ghcr-auth.json"
+          archive="$RUNNER_TEMP/release.tar"
+          trap 'rm -f "$auth" "$archive"' EXIT
+          printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
+          # Export only the tested platform, without Docker's cross-repository mount history.
           # Publish both commit tags before moving either branch tag.
           for component in api ollama; do
-            docker push "$DOCUMIND_IMAGE_PREFIX-$component:$DOCUMIND_IMAGE_TAG"
+            ref="$DOCUMIND_IMAGE_PREFIX-$component:$DOCUMIND_IMAGE_TAG"
+            docker image save --platform linux/amd64 -o "$archive" "$ref"
+            skopeo copy --authfile "$auth" --retry-times 3 --format v2s2 \
+              --digestfile "$RUNNER_TEMP/$component.digest" "docker-archive:$archive" "docker://$ref"
+            rm -f "$archive"
           done
           for component in api ollama; do
             image="$DOCUMIND_IMAGE_PREFIX-$component"
-            docker tag "$image:$DOCUMIND_IMAGE_TAG" "$image:$GITHUB_REF_NAME"
-            docker push "$image:$GITHUB_REF_NAME"
-            echo "- $image:$DOCUMIND_IMAGE_TAG ($GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
+            digest=$(cat "$RUNNER_TEMP/$component.digest")
+            skopeo copy --authfile "$auth" --retry-times 3 --preserve-digests \
+              "docker://$image@$digest" "docker://$image:$GITHUB_REF_NAME"
+            echo "- $image:$DOCUMIND_IMAGE_TAG ($GITHUB_REF_NAME) @$digest" >> "$GITHUB_STEP_SUMMARY"
           done
