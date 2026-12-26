@@ -51,13 +51,24 @@ public static class RuntimeServices
         }
     }
 
-    private sealed class OllamaHealth(IHttpClientFactory clients) : IHealthCheck
+    private sealed class OllamaHealth(IHttpClientFactory clients, AiOptions options) : IHealthCheck
     {
+        private sealed record Model(string Name);
+        private sealed record ModelList(Model[] Models);
+
+        private static string Tag(string name) =>
+            name.LastIndexOf(':') > name.LastIndexOf('/') ? name : name + ":latest";
+
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken token)
         {
             using var http = clients.CreateClient("ollama-health");
-            using var response = await http.GetAsync("/api/tags", token);
-            return response.IsSuccessStatusCode ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy();
+            var installed = await http.GetFromJsonAsync<ModelList>("/api/tags", token);
+            var names = installed?.Models?.Select(m => Tag(m.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (names is null || !names.Contains(Tag(options.EmbeddingModel)))
+                return HealthCheckResult.Unhealthy("The local embedding model is missing.");
+            if (options.Mode == "Ollama" && !names.Contains(Tag(options.ChatModel)))
+                return HealthCheckResult.Unhealthy("The local chat model is missing.");
+            return HealthCheckResult.Healthy();
         }
     }
 }

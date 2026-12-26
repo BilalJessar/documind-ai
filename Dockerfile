@@ -1,0 +1,20 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /source
+COPY global.json Directory.Build.props ./
+COPY src/DocuMind.Domain/*.csproj src/DocuMind.Domain/
+COPY src/DocuMind.Application/*.csproj src/DocuMind.Application/
+COPY src/DocuMind.Infrastructure/*.csproj src/DocuMind.Infrastructure/
+COPY src/DocuMind.API/*.csproj src/DocuMind.API/
+RUN dotnet restore src/DocuMind.API/DocuMind.API.csproj
+COPY src/ src/
+RUN dotnet publish src/DocuMind.API/DocuMind.API.csproj -c Release --no-restore -o /publish /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=build /publish/ ./
+USER app
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=8s --start-period=30s --retries=4 \
+    CMD ["curl", "-fsS", "http://127.0.0.1:8080/health"]
+ENTRYPOINT ["dotnet", "DocuMind.API.dll"]

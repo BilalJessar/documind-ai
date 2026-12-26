@@ -29,7 +29,8 @@ public class ChatApiTests(PostgresFixture fixture)
         await using var model = builder.Build();
         var chatCalls = 0;
         var generalCalls = 0;
-        model.MapGet("/api/tags", () => Results.Ok(new { models = new[] { new { name = "nomic-embed-text:latest" }, new { name = "llama3.2:latest" } } }));
+        string[] installed = ["nomic-embed-text:latest"];
+        model.MapGet("/api/tags", () => Results.Ok(new { models = installed.Select(name => new { name }) }));
         model.MapPost("/v1/embeddings", (JsonElement body) =>
         {
             Assert.Equal("nomic-embed-text", body.GetProperty("model").GetString());
@@ -95,7 +96,7 @@ public class ChatApiTests(PostgresFixture fixture)
                 else
                 {
                     parts = prompt.Contains("Another question?") ? ["[9] Invented claim"]
-                        : prompt.Contains("Missing detail?") ? ["NONE"]
+                        : prompt.Contains("Missing detail?") ? ["[", "0] Unsupported answer"]
                         : ["[", "1] Payment ", "within 30 days.", "\n[9] Invalid reference"];
                 }
             }
@@ -126,6 +127,13 @@ public class ChatApiTests(PostgresFixture fixture)
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ApplicationDbContext>();
+        var missingModel = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, missingModel.StatusCode);
+        var report = await missingModel.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Unhealthy", report.GetProperty("checks").GetProperty("ollama").GetString());
+        installed = ["llama3.2:latest"];
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
+        installed = ["nomic-embed-text:latest", "llama3.2:latest"];
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
         var swagger = await client.GetStringAsync("/swagger/v1/swagger.json");
         Assert.Contains("/api/documents", swagger);
@@ -228,7 +236,9 @@ public class ChatApiTests(PostgresFixture fixture)
         foreach (var question in new[] { "Who signed the contract?", "Missing detail?" })
         {
             var missing = await client.PostAsJsonAsync("/api/chat/ask", new { question, documentId = id });
-            Assert.Equal("general_ai", (await missing.Content.ReadFromJsonAsync<ChatResponseDto>())!.AnswerSource);
+            var fallback = await missing.Content.ReadFromJsonAsync<ChatResponseDto>();
+            Assert.Equal("general_ai", fallback!.AnswerSource);
+            Assert.DoesNotContain("Unsupported answer", fallback.Answer);
         }
         var path = services.GetRequiredService<DocumentStorage>().PathFor(id);
         Assert.True(File.Exists(path));

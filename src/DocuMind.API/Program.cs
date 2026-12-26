@@ -5,9 +5,11 @@ using DocuMind.API;
 using DocuMind.API.Middleware;
 using DocuMind.Infrastructure;
 using DocuMind.Infrastructure.AI;
+using DocuMind.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers().AddJsonOptions(options =>
@@ -38,6 +40,14 @@ builder.Services.AddDocumentAI(builder.Configuration.GetSection("AIProvider").Ge
 builder.Services.AddRuntimeServices(builder.Configuration.GetConnectionString("Redis") ?? "127.0.0.1:56379");
 
 var app = builder.Build();
+if (app.Configuration.GetValue<bool>("Database:ApplyMigrations"))
+{
+    // The single local Compose API owns schema startup before its worker begins.
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await db.Database.MigrateAsync();
+}
+
 app.Use(async (context, next) =>
 {
     var started = Stopwatch.GetTimestamp();

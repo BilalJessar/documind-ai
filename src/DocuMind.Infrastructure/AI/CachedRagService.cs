@@ -50,7 +50,7 @@ public sealed class CachedRagService(RagOrchestrator rag, IConnectionMultiplexer
             documentId, ids, normalized, options.Mode, options.ChatModel, options.CloudChatModel,
             options.EmbeddingModel, options.MaxDistance, options.TopK
         });
-        var key = "documind:chat:v2:" + Convert.ToHexString(SHA256.HashData(input));
+        var key = "documind:chat:v3:" + Convert.ToHexString(SHA256.HashData(input));
         var cache = redis.GetDatabase();
         try
         {

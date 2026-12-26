@@ -6,7 +6,48 @@ A .NET 8 backend for asking questions about contracts and company policies. It r
 
 Keep private planning documents under `master-prompt-doc/`. The root ignore rule excludes this directory from normal Git adds.
 
-## Try it on Windows
+## Run the complete stack with Docker
+
+Start Docker Desktop in Linux container mode. If the host API is running, stop it with Ctrl+C first so port 5080 is free. From the repository root on Windows, run the following command with Python 3.9 or newer.
+
+```powershell
+py scripts/local.py docker
+```
+
+The helper creates a random database password in the ignored `.env` file on first use and waits for the API to become healthy. Docker builds .NET 8 and CPU-only Ollama inside Linux containers. PostgreSQL with pgvector and Redis run alongside them. The API applies pending EF Core migrations before serving requests.
+
+If `DOCUMIND_DB_PASSWORD` is already set in the environment or in `.env`, you can also use Compose directly.
+
+```powershell
+docker compose up -d --build --wait
+```
+
+The first run needs internet access for images, dependencies and about 1.1 GB of models. Follow progress in a second terminal with `docker compose logs -f models`. The one-time `models` service downloads only missing models and should exit with code 0. Run `docker compose ps -a` to see the four running services and the completed setup task. If setup fails, inspect `docker compose logs --tail 50 models ollama api`, fix the reported problem and repeat the startup command.
+
+Open [health](http://127.0.0.1:5080/health) and [Swagger UI](http://127.0.0.1:5080/swagger). The API checks the document table, Redis and the required model names in Ollama. The PDF test below also exercises inference.
+
+### Local chat latency
+
+At startup, the setup task loads both the embedding and chat models into memory. This adds startup time and avoids repeatedly switching models between search and answer generation. Check `docker compose exec ollama ollama ps` to see the loaded models. The default pair used about 1.5 GB of model memory in local CPU testing. The rest of the stack needs additional memory.
+
+The default idle timeout is 30 minutes. Set `DOCUMIND_KEEP_ALIVE` in `.env` to change it. On a memory-constrained machine, set `DOCUMIND_LOADED_MODELS=1` to trade slower questions for lower memory use. Restart with `py scripts/local.py docker` after changing these settings. The Windows launcher also sets these defaults when it starts its own Ollama server. An already running host Ollama server keeps its own settings.
+
+The first request after eviction can take longer. `/api/chat/ask` waits for the full answer. Use `/api/chat/stream` with an SSE client to display text progressively. Long prompts and answers still take time on a CPU.
+
+### Storage and shutdown
+
+| Data | Location |
+| --- | --- |
+| PostgreSQL, document metadata and embeddings | Compose volume `pgdata`, shared with host development |
+| Original files | Host folder `src/DocuMind.API/.local/uploads`, shared with host development |
+| Docker Ollama models | Compose volume `ollama-data`, separate from the Windows Ollama cache |
+| Redis answers | Temporary in-memory cache |
+
+Run `docker compose down` to stop and remove containers while retaining data. Keep the password, PostgreSQL volume and uploads together. Adding `-v` deletes the database and model volumes. Wait for uploads to finish before stopping the API because pending jobs use an in-memory queue.
+
+Ports bind to loopback. Override `DOCUMIND_API_PORT` (5080), `DOCUMIND_DB_PORT` (55432), `DOCUMIND_REDIS_PORT` (56379), `DOCUMIND_UPLOADS_DIR` or `DOCUMIND_CHAT_MODEL` in `.env` if needed. The Ollama container is accessible only on the Compose network. When using a separate Compose project, give it a separate uploads folder and available ports.
+
+## Run the API and Ollama directly on Windows
 
 Use .NET 8 SDK, Docker Desktop with Linux containers, Python 3.9 or newer and [Ollama](https://ollama.com/download/windows). The Python helper uses only the standard library and the Windows curl executable. Run from the repository root with Docker Desktop open.
 
@@ -16,13 +57,17 @@ py scripts/local.py
 
 The launcher starts PostgreSQL and Redis, builds the API, applies migrations and starts Ollama when needed. It uses an existing portable installation under `.local/ollama` if present. It pulls missing models on first use. The default local demo uses `nomic-embed-text` and `llama3.2:1b-instruct-q4_K_M` to limit memory use. Override the chat model with `DOCUMIND_CHAT_MODEL`.
 
-Once the API is listening, check [health](http://127.0.0.1:5080/health) and open [Swagger UI](http://127.0.0.1:5080/swagger). Run this command in another terminal for a live model check.
+Press Ctrl+C to stop the host API. Use `docker compose stop` to stop its local database and cache.
+
+## Test either setup
+
+Once the API is listening, run this command in another terminal for a live model check.
 
 ```powershell
 py scripts/local.py test
 ```
 
-It uploads [a fictional two-page PDF](samples/payment-policy.pdf), waits for processing, checks for 45 days and a page 2 citation, then deletes its own upload. If you already uploaded that exact file, the API returns a duplicate conflict. Remove your copy before running the automatic check. Press Ctrl+C in the first terminal to stop the API. Use `docker compose stop` to stop the local database and cache.
+It uploads [a fictional two-page PDF](samples/payment-policy.pdf), waits for processing, checks for 45 days and a page 2 citation, then deletes only its own upload. If that file already exists, the test reuses it and leaves it in place.
 
 ### Test your own file in Swagger
 
@@ -47,7 +92,7 @@ Use this API only on a trusted local machine. There is no user authentication or
 | `GET /api/documents?page=1&pageSize=20` | Newest first, up to 100 items per page. |
 | `GET /api/documents/{id}` | Status, chunk count, file metadata and diagnostics. |
 | `DELETE /api/documents/{id}` | Removes the upload and its chunks. Returns 204, or 404 for an unknown ID. |
-| `GET /health` | Checks the document table, Redis ping and Ollama connectivity. Returns 503 on dependency failure. |
+| `GET /health` | Checks the document table, Redis ping and required local models. Returns 503 on dependency failure or a missing model. |
 
 The three chat routes share a limit of 20 requests per IP per minute. HTTP 429 includes a `Retry-After` header. Use the `X-Correlation-ID` response header to find the corresponding request log. Swagger is available in Development.
 
