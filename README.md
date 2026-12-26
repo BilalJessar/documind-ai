@@ -126,7 +126,15 @@ dotnet build -c Release --no-restore
 dotnet test -c Release --no-build
 ```
 
-The integration suite starts a disposable database and uses deterministic test vectors. It does not require a GPU, an API key or a running Compose service. [ChatApiTests](tests/DocuMind.IntegrationTests/ChatApiTests.cs) uses a loopback server to exercise the actual connectors, worker, database and HTTP routes with simulated model responses. These tests check wiring and citation handling. Evaluate answer quality separately with the intended model.
+The integration suite starts disposable PostgreSQL and Redis containers and a [local model server](tests/DocuMind.IntegrationTests/TestModelServer.cs) with deterministic replies. It exercises the real API, background worker, Semantic Kernel connectors and database without a GPU, API key or running Compose stack.
+
+| Suite | Coverage |
+| --- | --- |
+| [UploadTests](tests/DocuMind.UnitTests/UploadTests.cs) | Filename and size boundaries, Unicode, invalid bytes, PDF markers and DOCX package contents |
+| [ChatApiTests](tests/DocuMind.IntegrationTests/ChatApiTests.cs) | PDF ingestion, model readiness, summaries, general AI fallback, citations, deletion and rate limits |
+| [DocumentPipelineTests](tests/DocuMind.IntegrationTests/DocumentPipelineTests.cs) | DOCX and TXT retrieval, concurrent duplicates, worker recovery, document scope, Redis expiry and streaming |
+
+Two tests check performance without depending on CPU speed. A second API host must serve a cached answer without making any new embedding or chat requests. For streaming, the model pauses after its first response fragment until the client receives a token. Run `py scripts/local.py test` against a running stack to check a real model separately.
 
 ## Start the development database
 

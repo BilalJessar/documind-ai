@@ -1,19 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using DocuMind.Application.Abstractions;
 using DocuMind.Infrastructure.DocumentProcessing;
 using DocuMind.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Fonts.Standard14Fonts;
 using UglyToad.PdfPig.Writer;
+using static DocuMind.IntegrationTests.ApiTestHelpers;
 
 namespace DocuMind.IntegrationTests;
 
@@ -23,117 +19,21 @@ public class ChatApiTests(PostgresFixture fixture)
     [Fact]
     public async Task Ingestion_and_both_chat_routes_use_the_configured_model_protocol()
     {
-        // Run the actual connectors against a loopback model double. No model downloads or cloud calls.
-        var builder = WebApplication.CreateBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        await using var model = builder.Build();
-        var chatCalls = 0;
-        var generalCalls = 0;
-        string[] installed = ["nomic-embed-text:latest"];
-        model.MapGet("/api/tags", () => Results.Ok(new { models = installed.Select(name => new { name }) }));
-        model.MapPost("/v1/embeddings", (JsonElement body) =>
-        {
-            Assert.Equal("nomic-embed-text", body.GetProperty("model").GetString());
-            var input = body.GetProperty("input");
-            string[] texts = input.ValueKind == JsonValueKind.Array
-                ? input.EnumerateArray().Select(x => x.GetString()!).ToArray() : [input.GetString()!];
-            var encode = body.TryGetProperty("encoding_format", out var format) && format.GetString() == "base64";
-            var data = texts.Select((text, index) =>
-            {
-                var vector = new float[768];
-                // Simulate semantic proximity to topic, conversation and detail concepts.
-                var axis = texts.Length == 3 ? index + 1 : text switch
-                {
-                    "Give me the gist in your own words" or "what is this pdf about?" => 1,
-                    "What is the capital of Japan?" => 2,
-                    "Who signed the contract?" => 3,
-                    _ => 0
-                };
-                vector[axis] = 1;
-                object embedding = encode ? Convert.ToBase64String(
-                    System.Runtime.InteropServices.MemoryMarshal.AsBytes(vector.AsSpan())) : vector;
-                return new { @object = "embedding", index, embedding };
-            }).ToArray();
-            return Results.Json(new
-            {
-                @object = "list", model = "nomic-embed-text", data,
-                usage = new { prompt_tokens = 10, total_tokens = 10 }
-            });
-        });
-        model.MapPost("/v1/chat/completions", async (HttpContext http, JsonElement body) =>
-        {
-            Assert.Equal("llama3.2", body.GetProperty("model").GetString());
-            Assert.True(body.GetProperty("stream").GetBoolean());
-            var history = body.GetProperty("messages");
-            Assert.Equal(2, history.GetArrayLength());
-            var prompt = history[1].GetProperty("content").GetString()!;
-            http.Response.ContentType = "text/event-stream";
-            string[] parts;
-            if (!prompt.StartsWith('{'))
-            {
-                Interlocked.Increment(ref generalCalls);
-                Assert.DoesNotContain("Payment within 30 days", history.ToString());
-                Assert.DoesNotContain("contract.pdf", history.ToString());
-                parts = prompt switch
-                {
-                    "What is the capital of Japan?" => ["To", "kyo."],
-                    "Unclear" => [" ", "\n"],
-                    _ => ["Please clarify."]
-                };
-            }
-            else
-            {
-                Interlocked.Increment(ref chatCalls);
-                Assert.Contains("Payment within 30 days", prompt);
-                if (body.TryGetProperty("response_format", out var format))
-                {
-                    Assert.Equal("json_schema", format.GetProperty("type").GetString());
-                    var detail = prompt.Contains("gist")
-                        ? "\"Detail\":{\"Source\":1,\"Text\":\"-ups and routing of inquiries.\"}}"
-                        : "\"Detail\":{\"Source\":9,\"Text\":\"Invalid reference.\"}}";
-                    parts = ["{\"Subject\":{\"Source\":1,", "\"Text\":\"Payment terms.\"},", detail];
-                }
-                else
-                {
-                    parts = prompt.Contains("Another question?") ? ["[9] Invented claim"]
-                        : prompt.Contains("Missing detail?") ? ["[", "0] Unsupported answer"]
-                        : ["[", "1] Payment ", "within 30 days.", "\n[9] Invalid reference"];
-                }
-            }
-            foreach (var part in parts)
-            {
-                var payload = new
-                {
-                    id = "chat-1", @object = "chat.completion.chunk", created = 1730000000, model = "llama3.2",
-                    choices = new[] { new { index = 0, delta = new { content = part } } }
-                };
-                await http.Response.WriteAsync($"data: {JsonSerializer.Serialize(payload)}\n\n");
-            }
-            await http.Response.WriteAsync("data: [DONE]\n\n");
-        });
+        await using var model = new TestModelServer();
         await model.StartAsync();
-
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
-        {
-            host.UseSetting("ConnectionStrings:DefaultConnection", fixture.ConnectionString);
-            host.UseSetting("ConnectionStrings:Redis", fixture.RedisConnection);
-            host.UseSetting("StorageRoot", fixture.StorageRoot);
-            host.UseSetting("AIProvider:Mode", "Ollama");
-            host.UseSetting("AIProvider:ChatModel", "llama3.2");
-            host.UseSetting("AIProvider:OllamaEndpoint", model.Urls.Single());
-            host.UseSetting("AIProvider:EnableDiagrams", "false");
-        });
+        await using var factory = fixture.CreateApi(model.Endpoint);
         using var client = factory.CreateClient();
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ApplicationDbContext>();
+        model.Installed = ["nomic-embed-text:latest"];
         var missingModel = await client.GetAsync("/health");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, missingModel.StatusCode);
         var report = await missingModel.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Unhealthy", report.GetProperty("checks").GetProperty("ollama").GetString());
-        installed = ["llama3.2:latest"];
+        model.Installed = ["llama3.2:latest"];
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
-        installed = ["nomic-embed-text:latest", "llama3.2:latest"];
+        model.Installed = ["nomic-embed-text:latest", "llama3.2:latest"];
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
         var swagger = await client.GetStringAsync("/swagger/v1/swagger.json");
         Assert.Contains("/api/documents", swagger);
@@ -172,7 +72,7 @@ public class ChatApiTests(PostgresFixture fixture)
         Assert.Equal("document", answer.AnswerSource);
         var cached = await client.PostAsJsonAsync("/api/chat/ask", new { question = " When  is payment due? ", documentId = id });
         Assert.Equal(answer.Answer, (await cached.Content.ReadFromJsonAsync<ChatResponseDto>())!.Answer);
-        Assert.Equal(1, chatCalls);
+        Assert.Equal(1, model.ChatCalls);
 
         var stream = await client.PostAsJsonAsync("/api/chat/stream", request);
         stream.EnsureSuccessStatusCode();
@@ -195,8 +95,8 @@ public class ChatApiTests(PostgresFixture fixture)
         Assert.Empty((await noHits.Content.ReadFromJsonAsync<ChatResponseDto>())!.Citations);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync("/api/chat/diagram", request)).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/chat/ask", new { question = " " })).StatusCode);
-        Assert.Equal(3, chatCalls);
-        Assert.Equal(2, generalCalls);
+        Assert.Equal(3, model.ChatCalls);
+        Assert.Equal(2, model.GeneralCalls);
 
         var overview = new { question = "what is this pdf about?", documentId = id };
         var summary = await client.PostAsJsonAsync("/api/chat/ask", overview);
@@ -214,7 +114,7 @@ public class ChatApiTests(PostgresFixture fixture)
         var gist = await unscoped.Content.ReadFromJsonAsync<ChatResponseDto>();
         Assert.Equal(id, Assert.Single(gist!.Citations).DocumentId);
         Assert.Equal(result.Answer, gist.Answer);
-        Assert.Equal(6, chatCalls);
+        Assert.Equal(6, model.ChatCalls);
 
         var unrelated = new { question = "What is the capital of Japan?", documentId = id };
         var general = await client.PostAsJsonAsync("/api/chat/ask", unrelated);
@@ -227,7 +127,7 @@ public class ChatApiTests(PostgresFixture fixture)
         // General answers must run the model again, even when a document ID is supplied.
         var repeated = await client.PostAsJsonAsync("/api/chat/ask", unrelated);
         repeated.EnsureSuccessStatusCode();
-        Assert.Equal(4, generalCalls);
+        Assert.Equal(4, model.GeneralCalls);
         var streamGeneral = await client.PostAsJsonAsync("/api/chat/stream", unrelated);
         var sse = await streamGeneral.Content.ReadAsStringAsync();
         Assert.Contains("\"answerSource\":\"general_ai\"", sse);
@@ -250,7 +150,7 @@ public class ChatApiTests(PostgresFixture fixture)
         var afterDelete = await deleted.Content.ReadFromJsonAsync<ChatResponseDto>();
         Assert.Empty(afterDelete!.Citations);
         Assert.Equal("general_ai", afterDelete.AnswerSource);
-        Assert.Equal(8, generalCalls);
+        Assert.Equal(8, model.GeneralCalls);
 
         var empty = await client.PostAsJsonAsync("/api/chat/ask", new { question = "Unclear" });
         var clarification = await empty.Content.ReadFromJsonAsync<ChatResponseDto>();
@@ -261,13 +161,7 @@ public class ChatApiTests(PostgresFixture fixture)
     [Fact]
     public async Task Rejects_invalid_files_and_limits_chat_without_limiting_document_requests()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
-        {
-            host.UseSetting("ConnectionStrings:DefaultConnection", fixture.ConnectionString);
-            host.UseSetting("ConnectionStrings:Redis", fixture.RedisConnection);
-            host.UseSetting("StorageRoot", fixture.StorageRoot);
-            host.UseSetting("AIProvider:OllamaEndpoint", "http://127.0.0.1:1");
-        });
+        await using var factory = fixture.CreateApi("http://127.0.0.1:1");
         using var client = factory.CreateClient();
         var invalid = await Upload(client, "fake.pdf", "application/pdf", "bad data"u8.ToArray());
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
@@ -290,14 +184,5 @@ public class ChatApiTests(PostgresFixture fixture)
         Assert.NotNull(limited.Headers.RetryAfter);
         Assert.True(limited.Headers.Contains("X-Correlation-ID"));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/documents")).StatusCode);
-    }
-
-    private static async Task<HttpResponseMessage> Upload(HttpClient client, string name, string type, byte[] bytes)
-    {
-        using var form = new MultipartFormDataContent();
-        var content = new ByteArrayContent(bytes);
-        content.Headers.ContentType = MediaTypeHeaderValue.Parse(type);
-        form.Add(content, "file", name);
-        return await client.PostAsync("/api/documents", form);
     }
 }
