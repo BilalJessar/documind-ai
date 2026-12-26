@@ -12,7 +12,7 @@ internal sealed class DocumentConfig : IEntityTypeConfiguration<Document>
         builder.Property(d => d.FileName).HasMaxLength(255);
         builder.Property(d => d.ContentType).HasMaxLength(100);
         builder.Property(d => d.FileHashSha256).HasMaxLength(64);
-        builder.HasIndex(d => d.FileHashSha256).IsUnique();
+        builder.HasIndex(d => new { d.TenantId, d.FileHashSha256 }).IsUnique();
         builder.Property(d => d.Status).HasConversion<string>().HasMaxLength(32).IsConcurrencyToken();
         builder.HasIndex(d => d.Status);
     }

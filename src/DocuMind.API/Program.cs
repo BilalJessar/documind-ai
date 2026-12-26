@@ -6,22 +6,46 @@ using DocuMind.API.Middleware;
 using DocuMind.Infrastructure;
 using DocuMind.Infrastructure.AI;
 using DocuMind.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers().AddJsonOptions(options =>
     options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
+var access = builder.Configuration.GetSection("DeveloperAccess").Get<DeveloperAccess>() ?? new();
+if (access.Enabled && (access.AdminToken.Trim().Length is < 32 or > 256 ||
+    access.AdminToken.Any(char.IsWhiteSpace) || access.DailyLimit < 1))
+    throw new InvalidOperationException("Configure a random DeveloperAccess admin token (32-256 characters) and a positive daily limit.");
+builder.Services.AddSingleton(access);
+builder.Services.AddAuthentication("Workspace")
+    .AddScheme<AuthenticationSchemeOptions, WorkspaceAuthentication>("Workspace", _ => { });
+builder.Services.AddAuthorization();
+builder.Services.AddSwaggerGen(options =>
+{
+    if (!access.Enabled) return;
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http, Scheme = "bearer",
+        Description = "Use an application key for documents and chat, or an owner token for key management."
+    });
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        [new OpenApiSecurityScheme { Reference = new OpenApiReference
+            { Type = ReferenceType.SecurityScheme, Id = "Bearer" } }] = Array.Empty<string>()
+    });
+});
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddRateLimiter(options =>
 {
     options.AddPolicy("chat", context => RateLimitPartition.GetFixedWindowLimiter(
-        context.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
+        access.Enabled ? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)!.Value
+            : context.Connection.RemoteIpAddress?.ToString() ?? "local", _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
         }));
@@ -63,6 +87,20 @@ app.Use(async (context, next) =>
 });
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+if (access.Enabled)
+{
+    app.MapGet("/developer", () => Results.Redirect("/developer/index.html")).ExcludeFromDescription();
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        OnPrepareResponse = file =>
+        {
+            var headers = file.Context.Response.Headers;
+            headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+            headers.XContentTypeOptions = "nosniff";
+            headers.CacheControl = "no-store";
+        }
+    });
+}
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -70,6 +108,8 @@ if (app.Environment.IsDevelopment())
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }
 app.UseRouting();
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseRateLimiter();
 app.Use(async (context, next) =>
 {
@@ -83,6 +123,7 @@ app.Use(async (context, next) =>
     }
     await next(context);
 });
+if (access.Enabled) app.UseMiddleware<DailyQuotaMiddleware>();
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
     ResponseWriter = (context, report) => context.Response.WriteAsJsonAsync(new

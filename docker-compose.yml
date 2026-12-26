@@ -11,6 +11,9 @@ services:
       ConnectionStrings__DefaultConnection: 'Host=postgres;Database=documind;Username=documind_user;Password="${DOCUMIND_DB_PASSWORD:?Set DOCUMIND_DB_PASSWORD in .env}"'
       ConnectionStrings__Redis: redis:6379
       Database__ApplyMigrations: "true"
+      DeveloperAccess__Enabled: "${DOCUMIND_DEVELOPER_ACCESS:-false}"
+      DeveloperAccess__AdminToken: "${DOCUMIND_ADMIN_TOKEN:-}"
+      DeveloperAccess__DailyLimit: "${DOCUMIND_DAILY_LIMIT:-1000}"
       StorageRoot: /data/uploads
       AIProvider__Mode: Ollama
       AIProvider__OllamaEndpoint: http://ollama:11434

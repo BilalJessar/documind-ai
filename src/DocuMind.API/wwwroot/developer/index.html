@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Developer workspace · DocuMind AI</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script src="workspace.js" defer></script>
+</head>
+<body>
+<header><div class="bar">
+  <strong class="brand"><svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+    <rect width="36" height="36" rx="9" fill="#106558"/>
+    <path d="M9 9q5 0 9 3 4-3 9-3v17q-5 0-9 2-4-2-9-2zM18 12v16" fill="none" stroke="white" stroke-width="2"/>
+  </svg> DocuMind AI</strong>
+  <span class="divider">Developers</span>
+  <button id="logout" class="quiet" hidden>Sign out</button>
+</div></header>
+<main>
+  <form id="login" class="panel">
+    <small>Developer workspace</small>
+    <h1>Manage API access</h1>
+    <p>Enter the owner token issued by your DocuMind administrator to manage keys and check daily usage.</p>
+    <label for="owner">Owner token</label>
+    <input id="owner" type="password" autocomplete="off" required placeholder="dm_owner_…" spellcheck="false">
+    <button>Open workspace &rarr;</button>
+    <p class="note">Your token stays in memory until you sign out or reload.</p>
+  </form>
+  <p role="alert" id="error" hidden></p>
+  <div id="workspace" hidden>
+    <div class="heading"><div><small>Workspace</small><h1 id="name"></h1></div>
+      <button id="refresh" class="quiet">Refresh</button></div>
+    <section class="panel usage">
+      <div><h2>Requests today</h2><p id="requests"></p>
+        <progress id="usage" aria-label="Daily requests"></progress>
+        <p class="note" id="remaining"></p></div>
+      <div><h2>Active keys</h2><p id="active"></p><p class="note">All keys share this workspace's quota.</p></div>
+    </section>
+    <section class="panel">
+      <h2>API keys</h2>
+      <p>Create a separate key for each server that uses the documents and chat APIs.</p>
+      <form id="create">
+        <input id="keyName" aria-label="New key name" required maxlength="80" placeholder="Key name, e.g. staging" autocomplete="off">
+        <button>+ Create key</button>
+      </form>
+      <div id="issued" hidden>
+        <label for="secret">Save this key now. It is shown only once.</label>
+        <input id="secret" readonly spellcheck="false">
+        <button id="copy" class="quiet">Copy key</button> <button id="dismiss" class="quiet">Dismiss</button>
+      </div>
+      <ul id="keys"></ul>
+    </section>
+    <section class="panel code">
+      <small>Quickstart &nbsp; / &nbsp; v1</small>
+      <h2>List your documents</h2>
+      <p>Set DOCUMIND_KEY on your server. Keep application keys out of browser code.</p>
+      <pre><code id="sample"></code></pre>
+      <p>Upload a file to <code>POST /api/v1/documents</code> using the multipart field <code>file</code>.
+      Once its status is Completed, send <code>question</code> and <code>documentId</code> to <code>POST /api/v1/chat/ask</code>.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

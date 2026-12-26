@@ -20,6 +20,7 @@ public sealed class Document : BaseEntity
         FileHashSha256 = fileHashSha256.ToLowerInvariant();
     }
 
+    public Guid TenantId { get; init; }
     public string FileName { get; private set; }
     public string ContentType { get; private set; }
     public long FileSizeBytes { get; private set; }

@@ -6,6 +6,18 @@ namespace DocuMind.Infrastructure.Persistence;
 
 public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
 {
+    // Guid.Empty is the original local workspace. Authentication binds this scoped context once per request.
+    public Guid TenantId { get; private set; }
+    public void BindTenant(Guid tenantId)
+    {
+        if (tenantId == Guid.Empty || TenantId != Guid.Empty)
+            throw new InvalidOperationException("Invalid workspace binding.");
+        TenantId = tenantId;
+    }
+
+    public DbSet<Developer> Developers => Set<Developer>();
+    public DbSet<DeveloperKey> DeveloperKeys => Set<DeveloperKey>();
+    public DbSet<DailyUsage> DailyUsages => Set<DailyUsage>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
@@ -15,6 +27,31 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     {
         modelBuilder.HasPostgresExtension("vector");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
+        modelBuilder.Entity<Document>().HasQueryFilter(d => d.TenantId == TenantId);
+        modelBuilder.Entity<DocumentChunk>().HasQueryFilter(c =>
+            Documents.Any(d => d.Id == c.DocumentId && d.TenantId == TenantId));
+
+        modelBuilder.Entity<Developer>(developer =>
+        {
+            developer.ToTable("developers");
+            developer.Property(d => d.Name).HasMaxLength(80);
+            developer.Property(d => d.OwnerTokenHash).HasMaxLength(64);
+            developer.HasIndex(d => d.OwnerTokenHash).IsUnique();
+        });
+        modelBuilder.Entity<DeveloperKey>(key =>
+        {
+            key.ToTable("developer_keys");
+            key.Property(k => k.Name).HasMaxLength(80);
+            key.Property(k => k.TokenHash).HasMaxLength(64);
+            key.HasIndex(k => k.TokenHash).IsUnique();
+            key.HasOne<Developer>().WithMany().HasForeignKey(k => k.DeveloperId);
+        });
+        modelBuilder.Entity<DailyUsage>(usage =>
+        {
+            usage.ToTable("daily_usage");
+            usage.HasKey(u => new { u.DeveloperId, u.Day });
+            usage.HasOne<Developer>().WithMany().HasForeignKey(u => u.DeveloperId);
+        });
 
         modelBuilder.Entity<ChatSession>(session =>
         {

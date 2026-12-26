@@ -1,0 +1,192 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using DocuMind.Application.Abstractions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using static DocuMind.IntegrationTests.ApiTestHelpers;
+
+namespace DocuMind.IntegrationTests;
+
+[Collection("PostgreSQL")]
+public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifetime
+{
+    private readonly TestModelServer model = new();
+    private readonly string admin = Guid.NewGuid().ToString("N");
+    private string dailyLimit = "1000";
+    private WebApplicationFactory<Program> factory = null!;
+    private const string Keys = "/api/v1/keys";
+    private const string Docs = "/api/v1/documents";
+
+    public async Task InitializeAsync()
+    {
+        await model.StartAsync();
+        factory = fixture.CreateApi(model.Endpoint).WithWebHostBuilder(host =>
+        {
+            host.UseSetting("DeveloperAccess:Enabled", "true");
+            host.UseSetting("DeveloperAccess:AdminToken", admin);
+            host.UseSetting("DeveloperAccess:DailyLimit", dailyLimit);
+        });
+    }
+
+    public async Task DisposeAsync()
+    {
+        await factory.DisposeAsync();
+        await model.DisposeAsync();
+    }
+
+    private HttpClient Client(string token)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static async Task<JsonElement> Create(HttpClient client, string path, string name)
+    {
+        using var response = await client.PostAsJsonAsync(path, new { name });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private async Task<HttpClient> Owner(string name)
+    {
+        using var op = Client(admin);
+        var result = await Create(op, "/api/v1/developers", name);
+        return Client(result.GetProperty("ownerToken").GetString()!);
+    }
+
+    private async Task<HttpClient> Application(HttpClient owner) =>
+        Client((await Create(owner, Keys, "sample")).GetProperty("apiKey").GetString()!);
+
+    [Fact]
+    public async Task Dashboard_and_swagger_authorization_follow_the_access_mode()
+    {
+        using var client = factory.CreateClient();
+        using var page = await client.GetAsync("/developer");
+        page.EnsureSuccessStatusCode();
+        Assert.Contains("Manage API access", await page.Content.ReadAsStringAsync());
+        Assert.Contains("frame-ancestors 'none'", page.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Contains("Bearer", await client.GetStringAsync("/swagger/v1/swagger.json"));
+        await using var demo = fixture.CreateApi(model.Endpoint);
+        using var local = demo.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await local.GetAsync("/developer/index.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await local.GetAsync(Docs)).StatusCode);
+        local.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await local.GetAsync(Docs)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Credentials_are_role_bound_and_only_the_owner_can_revoke_a_key()
+    {
+        using var anon = factory.CreateClient();
+        using var invalid = Client("dm_key_invalid");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync("/api/documents")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await invalid.GetAsync(Docs)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/chat/ask", new { question = "Hi" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync("/api/v1/developers", new { name = "x" })).StatusCode);
+        using var owner = await Owner("A");
+        using var other = await Owner("B");
+        var key = await Create(owner, Keys, "prod");
+        using var app = Client(key.GetProperty("apiKey").GetString()!);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync(Docs)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.GetAsync(Keys)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.PostAsJsonAsync("/api/v1/developers", new { name = "x" })).StatusCode);
+        var listing = await owner.GetStringAsync(Keys);
+        Assert.Contains("prod", listing);
+        Assert.DoesNotContain("dm_key_", listing);
+        Assert.DoesNotContain("tokenHash", listing);
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement[]>(Keys))!);
+        var path = $"{Keys}/{key.GetProperty("id").GetGuid()}";
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await app.GetAsync(Docs)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync("/api/documents")).StatusCode);
+    }
+
+    private static async Task<Guid> Add(HttpClient client, string fileName)
+    {
+        using var response = await Upload(client, fileName, "text/plain", "Payment within 30 days"u8.ToArray(), Docs);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.EndsWith($"{Docs}/{id}", response.Headers.Location!.ToString());
+        return id;
+    }
+
+    [Fact]
+    public async Task Duplicate_checks_retrieval_and_deletes_are_isolated_even_with_the_same_file()
+    {
+        using var first = await Owner("First");
+        using var second = await Owner("Second");
+        using var a = await Application(first);
+        using var b = await Application(second);
+        var id = await Add(a, "one.txt");
+        var workspace = await first.GetFromJsonAsync<JsonElement>("/api/v1/usage");
+        b.DefaultRequestHeaders.Add("X-Tenant-Id", workspace.GetProperty("id").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"{Docs}/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.DeleteAsync($"/api/documents/{id}")).StatusCode);
+        Assert.Equal(0, (await b.GetFromJsonAsync<JsonElement>(Docs)).GetProperty("total").GetInt32());
+        var other = await Add(b, "two.txt");
+        Assert.NotEqual(id, other);
+        using var duplicate = await Upload(a, "copy.txt", "text/plain", "Payment within 30 days"u8.ToArray());
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        foreach (var (client, document) in new[] { (a, id), (b, other) })
+        {
+            while (true)
+            {
+                var item = await client.GetFromJsonAsync<JsonElement>($"{Docs}/{document}", timeout.Token);
+                if (item.GetProperty("status").GetString() == "Completed") break;
+                await Task.Delay(100, timeout.Token);
+            }
+        }
+
+        model.DocumentReply = request =>
+        {
+            Assert.Equal(1, request.GetProperty("excerpts").GetArrayLength());
+            return ["[1] Payment within 30 days."];
+        };
+        foreach (var (client, expected) in new[] { (a, id), (b, other), (b, other) })
+        {
+            using var reply = await client.PostAsJsonAsync("/api/v1/chat/ask", new { question = "When is payment due?" });
+            reply.EnsureSuccessStatusCode();
+            var answer = await reply.Content.ReadFromJsonAsync<ChatResponseDto>();
+            Assert.Equal(expected, Assert.Single(answer!.Citations).DocumentId);
+        }
+        Assert.Equal(2, model.ChatCalls);
+        using var stream = await b.PostAsJsonAsync("/api/chat/stream", new { question = "What is this?", documentId = id });
+        stream.EnsureSuccessStatusCode();
+        var events = await stream.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(id.ToString(), events);
+        Assert.Contains("general_ai", events);
+        await using var local = fixture.CreateApi(model.Endpoint);
+        using var sandbox = local.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await sandbox.GetAsync($"{Docs}/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.DeleteAsync($"{Docs}/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await b.DeleteAsync($"{Docs}/{other}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Concurrent_requests_across_versions_and_keys_share_one_daily_limit()
+    {
+        dailyLimit = "20";
+        using var first = await Owner("Limited");
+        using var second = await Owner("Fresh");
+        using var a = await Application(first);
+        using var b = await Application(first);
+        using var c = await Application(second);
+        var results = await Task.WhenAll(Enumerable.Range(0, 25)
+            .Select(i => i % 2 == 0 ? a.GetAsync(Docs) : b.GetAsync("/api/documents")));
+        Assert.Equal(20, results.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(5, results.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests));
+        using var denied = await b.PostAsJsonAsync("/api/v1/chat/stream", new { question = "Hi" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, denied.StatusCode);
+        Assert.NotNull(denied.Headers.RetryAfter);
+        var usage = await first.GetFromJsonAsync<JsonElement>("/api/v1/usage");
+        Assert.Equal(20, usage.GetProperty("requests").GetInt32());
+        Assert.Equal(20, usage.GetProperty("dailyLimit").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(Docs)).StatusCode);
+    }
+}

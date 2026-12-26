@@ -47,7 +47,7 @@ public sealed class CachedRagService(RagOrchestrator rag, IConnectionMultiplexer
         var normalized = string.Join(' ', question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         var input = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            documentId, ids, normalized, options.Mode, options.ChatModel, options.CloudChatModel,
+            db.TenantId, documentId, ids, normalized, options.Mode, options.ChatModel, options.CloudChatModel,
             options.EmbeddingModel, options.MaxDistance, options.TopK
         });
         var key = "documind:chat:v3:" + Convert.ToHexString(SHA256.HashData(input));

@@ -4,7 +4,7 @@
 
 A .NET 8 backend for asking questions about contracts and company policies. It reads PDF, DOCX and TXT files, retrieves relevant passages from PostgreSQL and provides cited answers through JSON or server-sent events. When documents cannot support an answer, the API labels the separate general AI response.
 
-Start with [Docker from source](#run-the-complete-stack-with-docker), [prebuilt images](#run-a-published-release) or the [Windows development setup](#run-the-api-and-ollama-directly-on-windows). Use a trusted local machine. The API has no authentication or per-user document isolation.
+Start with [Docker from source](#run-the-complete-stack-with-docker), [prebuilt images](#run-a-published-release) or the [Windows development setup](#run-the-api-and-ollama-directly-on-windows). The default local demo shares one anonymous workspace. Enable [developer access](#developer-access) for isolated workspaces and application keys.
 
 ## Architecture
 
@@ -107,7 +107,7 @@ Press Ctrl+C to stop the host API. Use `docker compose stop` to stop its local d
 
 ## Test either setup
 
-Once the API is listening, run this command in another terminal for a live model check.
+Once the API is listening in anonymous demo mode, run this command in another terminal for a live model check.
 
 ```powershell
 py scripts/local.py test
@@ -130,7 +130,7 @@ It uploads [a fictional two-page PDF](samples/payment-policy.pdf), waits for pro
 
 Try a general question such as `What is the capital of Japan?` with the same document ID. Check `answerSource` to see which information the model used.
 
-Use this API only on a trusted local machine. There is no user authentication or document isolation. Uploaded files and extracted text stay on disk until deleted. Redis caches cited JSON answers for 15 minutes. Changes to the completed document set invalidate the relevant cache keys. Obsolete entries expire within that window. General answers and streaming responses bypass cache writes.
+Keep the demo on a trusted local machine. Uploaded files and extracted text stay on disk until deleted. Redis caches cited JSON answers for 15 minutes. Changes to the completed document set invalidate the relevant cache keys. Obsolete entries expire within that window. General answers and streaming responses bypass cache writes.
 
 | Request | Behavior |
 | --- | --- |
@@ -140,7 +140,60 @@ Use this API only on a trusted local machine. There is no user authentication or
 | `DELETE /api/documents/{id}` | Removes the upload and its chunks. Returns 204, or 404 for an unknown ID. |
 | `GET /health` | Checks the document table, Redis ping and required local models. Returns 503 on dependency failure or a missing model. |
 
-The three chat routes share a limit of 20 requests per IP per minute. HTTP 429 includes a `Retry-After` header. Use the `X-Correlation-ID` response header to find the corresponding request log. Swagger is available in Development.
+The three chat routes share a limit of 20 requests per minute, per IP in the demo and per workspace in developer mode. HTTP 429 includes a `Retry-After` header. Use the `X-Correlation-ID` response header to find the corresponding request log. Swagger is available in Development.
+
+## Developer access
+
+This opt-in local setup uses a separate workspace per developer. Back up your database and uploads before upgrading. The migration keeps earlier documents in the anonymous workspace. Switching modes hides the other workspaces and preserves their data. An older API binary cannot enforce workspace boundaries. Restore a matching backup if you roll back.
+
+### Start from source with Docker Compose
+
+With the normal local stack configured, generate an operator credential in PowerShell. Keep the same shell open for provisioning. Save the token in your secret manager if you want to reuse it. Compose reads these variables when it recreates the API container.
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$rng.Dispose()
+$env:DOCUMIND_ADMIN_TOKEN = [BitConverter]::ToString($bytes).Replace("-", "")
+$env:DOCUMIND_DEVELOPER_ACCESS = "true"
+$env:DOCUMIND_DAILY_LIMIT = "1000"
+docker compose up -d --build --wait
+```
+
+For a host process use `DeveloperAccess__Enabled`, `DeveloperAccess__AdminToken` and `DeveloperAccess__DailyLimit`. Check the mode when recreating containers from a new shell. Without the opt-in setting, the local anonymous demo starts. Keep the service bound to loopback. This setup does not include public hosting, TLS termination or self-service account recovery.
+
+### Create a workspace and issue a key
+
+```powershell
+$base = "http://127.0.0.1:5080"
+$operatorHeaders = @{ Authorization = "Bearer $env:DOCUMIND_ADMIN_TOKEN" }
+$workspace = Invoke-RestMethod -Method Post -Uri "$base/api/v1/developers" -Headers $operatorHeaders -ContentType "application/json" -Body '{"name":"Example team"}'
+$workspace.ownerToken | Set-Clipboard
+```
+
+Save this one-time owner token privately. Open the [developer dashboard](http://127.0.0.1:5080/developer), paste the token, name a key and choose **Create key**. Save the application key immediately. The dashboard keeps the owner token in memory until sign-out or reload. Copying a credential places it on the system clipboard.
+
+| Bearer credential | Access |
+| --- | --- |
+| Operator token | `POST /api/v1/developers` provisions one workspace per request. |
+| Owner token (`dm_owner_`) | `GET /api/v1/usage`, `GET /api/v1/keys`, `POST /api/v1/keys` with a JSON name, and `DELETE /api/v1/keys/{id}` to revoke a key. |
+| Application key (`dm_key_`) | Documents and chat on both `/api/v1` and the original `/api` routes. All keys for a workspace can read and delete its documents. |
+
+### Call the API from a server
+
+Supply the application key in the server's `DOCUMIND_KEY` environment variable. Keep credentials out of client-side code and source control. In Swagger, paste the key in **Authorize**. For PowerShell, run the following after setting the variable.
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:DOCUMIND_KEY" }
+Invoke-RestMethod -Uri "$base/api/v1/documents" -Headers $headers
+$body = @{ question = "What is retrieval augmented generation?" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/api/v1/chat/ask" -Headers $headers -Body $body -ContentType "application/json"
+```
+
+For a document-specific answer, follow the upload flow above using the same key and include the completed document's ID. Missing or revoked credentials return 401. A credential with the wrong role returns 403. Other workspaces' document IDs return 404 on reads and deletes. An unsupported chat question can still receive a labeled general AI answer.
+
+The daily quota counts admitted document and chat requests across all keys and versions, including status polls, cached answers, streams and requests that later fail validation. Management requests are excluded. It resets at midnight UTC. Check `GET /api/v1/usage` with the owner token or refresh the dashboard. Revoke old keys after rotating your applications.
 
 ## Project layout
 
@@ -233,7 +286,7 @@ $env:ASPNETCORE_ENVIRONMENT = "Development"
 dotnet run --project src/DocuMind.API --urls http://127.0.0.1:5080
 ```
 
-From a second terminal, send a question. Include an optional `documentId` UUID to restrict retrieval to a single document. Without it the search covers all completed documents. Use this development service on a trusted local machine. There is no user isolation yet.
+From a second terminal in local demo mode, send a question. Include an optional `documentId` UUID to restrict retrieval to a single document. Without it the search covers all completed documents in the current workspace.
 
 ```powershell
 $body = @{ question = "When is payment due?" } | ConvertTo-Json

@@ -6,6 +6,8 @@
 !src/DocuMind.*/**/*.cs
 !src/DocuMind.*/*.csproj
 !src/DocuMind.API/appsettings.json
+!src/DocuMind.API/wwwroot/developer/
+!src/DocuMind.API/wwwroot/developer/*
 **/bin/
 **/obj/
 **/.local/

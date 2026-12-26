@@ -18,12 +18,13 @@ internal static class ApiTestHelpers
             host.UseSetting("AIProvider:EnableDiagrams", "false");
         });
 
-    public static async Task<HttpResponseMessage> Upload(HttpClient client, string name, string type, byte[] bytes)
+    public static async Task<HttpResponseMessage> Upload(HttpClient client, string name, string type, byte[] bytes,
+        string path = "/api/documents")
     {
         using var form = new MultipartFormDataContent();
         var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = MediaTypeHeaderValue.Parse(type);
         form.Add(content, "file", name);
-        return await client.PostAsync("/api/documents", form);
+        return await client.PostAsync(path, form);
     }
 }

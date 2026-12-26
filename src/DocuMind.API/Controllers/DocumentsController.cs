@@ -1,11 +1,14 @@
 using System.ComponentModel.DataAnnotations;
 using DocuMind.Application.Documents;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace DocuMind.API.Controllers;
 
 [ApiController]
+[Authorize(Roles = DeveloperAccess.Application)]
 [Route("api/documents")]
+[Route("api/v1/documents")]
 public sealed class DocumentsController(IDocumentService documents) : ControllerBase
 {
     [HttpPost]
@@ -21,7 +24,7 @@ public sealed class DocumentsController(IDocumentService documents) : Controller
         var result = await documents.UploadAsync(file.FileName, file.ContentType, stream, token);
         return result.Status switch
         {
-            UploadStatus.Accepted => AcceptedAtAction(nameof(Get), new { id = result.Document!.Id }, result.Document),
+            UploadStatus.Accepted => Accepted($"{Request.PathBase}{Request.Path.Value!.TrimEnd('/')}/{result.Document!.Id}", result.Document),
             UploadStatus.Duplicate => Conflict(new ProblemDetails
             {
                 Status = 409, Title = "Document already exists.",

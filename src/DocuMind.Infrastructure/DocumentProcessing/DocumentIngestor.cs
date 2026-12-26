@@ -17,7 +17,9 @@ public sealed class DocumentIngestor(
 
     public async Task ProcessAsync(Guid documentId, CancellationToken cancellationToken)
     {
-        var document = await db.Documents.FindAsync([documentId], cancellationToken);
+        // The worker runs outside HTTP. Only process the server-generated ID from the internal queue.
+        var queued = db.Documents.IgnoreQueryFilters().Where(d => d.Id == documentId);
+        var document = await queued.SingleOrDefaultAsync(cancellationToken);
         if (document?.Status != DocumentStatus.Pending) return;
 
         document.MarkAsProcessing();
@@ -65,7 +67,7 @@ public sealed class DocumentIngestor(
             // Discard staged chunks and any uncommitted state before recording the failure.
             db.ChangeTracker.Clear();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var failed = await db.Documents.FindAsync([documentId], timeout.Token);
+            var failed = await queued.SingleOrDefaultAsync(timeout.Token);
             if (failed?.Status == DocumentStatus.Processing)
             {
                 failed.MarkAsFailed(ex switch

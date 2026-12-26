@@ -1,0 +1,55 @@
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+body { margin:0; background:#f4f7f6; color:#172f32; font:16px/1.5 system-ui,sans-serif }
+header { background:white; border-bottom:1px solid #dce5e2 }
+.bar, main { width:min(900px,92%); margin:auto }
+.bar, .brand, .heading, #create, li { display:flex; align-items:center; gap:12px }
+.bar { height:76px }
+.brand { font-size:19px; letter-spacing:-.6px }
+.divider { border-left:1px solid #cedad7; padding-left:14px; font-size:14px; color:#536567 }
+#logout { margin-left:auto }
+main { padding:42px 0 }
+.heading, li { justify-content:space-between }
+small { color:#106558; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:1.7px }
+h1, h2, p { margin:0; overflow-wrap:anywhere }
+h1 { margin:4px 0 10px; font-size:clamp(26px,4vw,34px); letter-spacing:-1.2px; line-height:1.2 }
+h2 { font-size:19px; letter-spacing:-.4px }
+p { color:#52616a; margin-top:6px }
+.panel { margin:18px 0; background:white; border:1px solid #dce5e2; padding:clamp(20px,4vw,32px); border-radius:16px; box-shadow:0 4px 8px #153c3704 }
+#login { max-width:490px; margin:6vh auto 0 }
+label { display:block; font-weight:600; margin:24px 0 8px; font-size:14px }
+input, button { padding:11px 15px; border:1px solid #bfcfcc; font:inherit; border-radius:8px; color:inherit }
+input { width:100%; min-width:0 }
+button { background:#106558; color:white; border-color:transparent; font-weight:600; font-size:15px; cursor:pointer; white-space:nowrap }
+button:hover { background:#05493f }
+button:disabled { opacity:.65; cursor:wait }
+:focus-visible { outline:3px solid #3aa897; outline-offset:3px }
+#login button { width:100%; margin:14px 0 }
+.note { font-size:14px }
+#login .note { text-align:center }
+.quiet { color:#244749; border-color:#d1ddda; background:white; padding:8px 14px; font-size:14px }
+.quiet:hover { background:#e9f4ef }
+.usage { display:grid; grid-template-columns:3fr 2fr; gap:24px }
+.usage div + div { border-left:1px solid #dce5e2; padding-left:28px }
+#requests, #active { font-size:26px; color:#106558; font-weight:650 }
+progress { width:100%; height:12px; accent-color:#106558 }
+#issued, #error { padding:16px; background:#e3f5ea; border-radius:10px; margin:16px auto }
+#issued label { margin-top:0 }
+#issued input { margin-bottom:10px; font:14px monospace }
+#error { color:#8f2929; background:#ffe9e9; max-width:490px }
+#keys { padding:0; margin:20px 0 0 }
+#keys button { color:#a73138 }
+li { border-top:1px solid #e1e8e6; padding:16px 0 0; margin-top:16px; overflow-wrap:anywhere }
+#create { margin-top:20px }
+.code { background:#153137; color:white }
+.code small { color:#8eddc2 }
+.code p { color:#dae7e4; font-size:15px }
+.code h2 { margin-top:8px }
+pre { padding:18px; border-radius:8px; overflow:auto; background:#0b2227; color:#b4f0db }
+@media(max-width:620px) {
+  .divider { display:none }
+  main { padding:18px 0 }
+  #create { flex-direction:column; align-items:stretch }
+  .usage { grid-template-columns:1fr }
+  .usage div + div { border:0; padding:0 }
+}

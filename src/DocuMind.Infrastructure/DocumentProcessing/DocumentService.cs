@@ -29,7 +29,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
         var existing = await ByHash(hash, token);
         if (existing is not null) return new(UploadStatus.Duplicate, existing);
 
-        var document = new Document(name, mime, content.Length, hash);
+        var document = new Document(name, mime, content.Length, hash) { TenantId = db.TenantId };
         var path = storage.PathFor(document.Id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         content.Position = 0;
@@ -51,7 +51,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
             await db.SaveChangesAsync(token);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-               { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_documents_file_hash_sha256" })
+               { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_documents_tenant_id_file_hash_sha256" })
         {
             // Concurrent uploads can both pass the pre-check.
             File.Delete(path);

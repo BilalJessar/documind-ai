@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using DocuMind.Application.Abstractions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -9,8 +10,10 @@ namespace DocuMind.API.Controllers;
 public sealed record ChatRequest([Required, StringLength(4000)] string Question, Guid? DocumentId = null);
 
 [ApiController]
+[Authorize(Roles = DeveloperAccess.Application)]
 [EnableRateLimiting("chat")]
 [Route("api/chat")]
+[Route("api/v1/chat")]
 public sealed class ChatController(IRagService rag, IDiagramClient diagrams) : ControllerBase
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);

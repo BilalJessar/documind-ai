@@ -26,7 +26,7 @@ public sealed class VectorStoreRepository(ApplicationDbContext db, AiOptions opt
             WITH selected AS (
                 SELECT id, file_name, total_chunks, least(total_chunks, {options.TopK}) AS sample_count
                 FROM documents
-                WHERE id = {documentId} AND status = 'Completed'
+                WHERE tenant_id = {db.TenantId} AND id = {documentId} AND status = 'Completed'
             )
             SELECT d.id AS "DocumentId", d.file_name AS "FileName", c.page_number AS "PageNumber",
                    left(c.content, 600) AS "Snippet", 1.0 - (c.embedding <=> {query}) AS "SimilarityScore"
@@ -50,7 +50,7 @@ public sealed class VectorStoreRepository(ApplicationDbContext db, AiOptions opt
                        c.embedding <=> {query} AS distance
                 FROM document_chunks AS c
                 JOIN documents AS d ON d.id = c.document_id
-                WHERE d.status = 'Completed'
+                WHERE d.tenant_id = {db.TenantId} AND d.status = 'Completed'
                   AND ({documentId == null} OR d.id = {documentId.GetValueOrDefault()})
                 ORDER BY c.embedding <=> {query}
                 LIMIT {options.TopK * 4}
