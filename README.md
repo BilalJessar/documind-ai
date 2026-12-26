@@ -2,9 +2,55 @@
 
 [![CI - Build and test](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml/badge.svg?branch=main)](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml)
 
-A .NET 8 backend for asking questions about contracts and company policies. It reads PDF, DOCX and TXT files, retrieves relevant passages from PostgreSQL and provides cited answers through JSON or server-sent events.
+A .NET 8 backend for asking questions about contracts and company policies. It reads PDF, DOCX and TXT files, retrieves relevant passages from PostgreSQL and provides cited answers through JSON or server-sent events. When documents cannot support an answer, the API labels the separate general AI response.
 
-Keep private planning documents under `master-prompt-doc/`. The root ignore rule excludes this directory from normal Git adds.
+Start with [Docker from source](#run-the-complete-stack-with-docker), [prebuilt images](#run-a-published-release) or the [Windows development setup](#run-the-api-and-ollama-directly-on-windows). Use a trusted local machine. The API has no authentication or per-user document isolation.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    client["Swagger or HTTP client"] -->|Upload or ask| api["ASP.NET Core API"]
+    api -->|Save original| files["Upload folder"]
+    api -->|Enqueue document ID| worker["In-process ingestion worker"]
+    files -->|Read pages| worker
+    worker -->|Embed chunks| ai["Ollama CPU server"]
+    worker -->|Store text and vectors| db[("PostgreSQL + pgvector")]
+    api -->|Check cited JSON answers| cache[("Redis")]
+    api -->|New question or stream| rag["Retrieval and generation"]
+    rag -->|Embed query| ai
+    rag -->|Search completed files| db
+    rag -->|Generate answer| ai
+    rag -->|Check source references| api
+    api -->|JSON or SSE| client
+```
+
+The local Compose stack uses one Ollama server for embeddings and chat. A one-time setup container installs and warms both models. The API applies database migrations when the dependencies are ready. See [ingestion behavior](#ingestion-behavior) for file handling and [AI settings](#ai-settings-and-data-sharing) for optional external providers.
+
+## Run a published release
+
+Use this path after a successful [publish job](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml). It runs the same local stack using Linux x86-64 images from GitHub Container Registry (GHCR). You need Docker with a recent Compose v2 supporting [`!reset`](https://docs.docker.com/reference/compose-file/merge/#reset-value). Python is optional for the sample test.
+
+1. Download the repository at the release commit or check out that revision. Run the commands from its root. Keep `docker-compose.yml`, `docker-compose.release.yml` and `docker/postgres/init-pgvector.sql` together.
+2. Check the workflow summary for both image names. If the packages are private, use `docker login ghcr.io -u YOUR_GITHUB_USERNAME` with a [classic token with package read access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) at the password prompt. Never put the token in repository files.
+3. Stop any other API using port 5080. The following PowerShell commands reuse the local database volume and uploads. Use a backup before upgrading an existing installation. Keep the existing `.env` password with its database.
+
+```powershell
+if (!(Test-Path .env)) {
+    Set-Content -LiteralPath .env -Encoding ascii -Value ("DOCUMIND_DB_PASSWORD=" + [Guid]::NewGuid().ToString("N"))
+}
+$compose = @("-f", "docker-compose.yml", "-f", "docker-compose.release.yml")
+$env:DOCUMIND_IMAGE_TAG = "main"
+docker compose @compose pull
+if ($LASTEXITCODE) { throw "Could not pull the release images." }
+docker compose @compose up -d --no-build --wait
+docker compose @compose ps -a
+Invoke-RestMethod http://127.0.0.1:5080/health
+```
+
+For a specific build, replace `main` with the exact `sha-<full commit hash>` tag from a successful run. Both images must use the same tag. On Linux, create the uploads directory first, give it write access for the account running Docker and set `DOCUMIND_API_USER` to that account's numeric `uid:gid` if it differs from the image user. The models download on first startup. See [test either setup](#test-either-setup) for the PDF check.
+
+**Upgrade or roll back.** Back up the database and upload directory together. Select a matching revision of the Compose files and the image pair, then repeat the pull and startup commands. An older API may need its matching database backup because startup only applies migrations forward. Stop the release using `docker compose @compose down` in the same PowerShell session.
 
 ## Run the complete stack with Docker
 
@@ -109,6 +155,21 @@ The three chat routes share a limit of 20 requests per IP per minute. HTTP 429 i
 ## Build and test
 
 The [CI workflow](.github/workflows/ci-build-test.yml) runs on pushes to `main`, `develop` and `public`, on pull requests targeting `main` or `public`, and on manual dispatch. Open the run's **test-results** artifact to download the TRX reports. Reports are retained for 14 days.
+
+### Publishing to GHCR
+
+After the Release build and tests pass on a push to `main` or `public`, CI calls the [reusable CD workflow](.github/workflows/cd-publish.yml) through `workflow_call`. Pull requests, `develop` pushes and manual CI runs only run verification.
+
+CD builds both images, starts an isolated stack, checks Swagger and runs the sample PDF through the local models. A failed check stops publication. The job checks the current branch tip before publishing to avoid promoting an older run.
+
+| Image | Purpose |
+| --- | --- |
+| `ghcr.io/bilaljessar/documind-ai-api` | API, worker and migrations |
+| `ghcr.io/bilaljessar/documind-ai-ollama` | CPU server and setup CLI. Model weights live in the Docker volume. |
+
+The job pushes both `sha-<full commit hash>` tags before updating the corresponding `main` or `public` tags. The branch name `public` does not change package visibility. Check both package access settings in GitHub after the first publish. The publishing job uses the repository's `GITHUB_TOKEN` with package write permission. For an existing package, grant this repository write access under its Actions settings if needed. See [GitHub's container publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images). Publishing does not start a public server.
+
+### Run the automated suite
 
 Use .NET 8 SDK and Docker with Linux containers. On Windows, if the SDK is installed under your profile, enable it for the current PowerShell session with the following commands.
 

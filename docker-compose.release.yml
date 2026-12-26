@@ -1,0 +1,12 @@
+# Combine with docker-compose.yml to run a matched image pair without a source build.
+services:
+  api:
+    build: !reset null
+    image: ${DOCUMIND_IMAGE_PREFIX:-ghcr.io/bilaljessar/documind-ai}-api:${DOCUMIND_IMAGE_TAG:-main}
+    user: "${DOCUMIND_API_USER:-app}"
+  ollama:
+    build: !reset null
+    image: &ollama-image ${DOCUMIND_IMAGE_PREFIX:-ghcr.io/bilaljessar/documind-ai}-ollama:${DOCUMIND_IMAGE_TAG:-main}
+  models:
+    build: !reset null
+    image: *ollama-image

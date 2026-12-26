@@ -1,0 +1,77 @@
+name: CD - Publish release images
+
+on:
+  workflow_call:
+
+jobs:
+  publish:
+    name: Check and publish release images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: ghcr-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.release.yml
+      COMPOSE_PROJECT_NAME: documind-release-check
+      DOCUMIND_IMAGE_TAG: sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Build API and CPU Ollama images for this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "DOCUMIND_IMAGE_PREFIX=$prefix" >> "$GITHUB_ENV"
+          labels=(
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+            --label "org.opencontainers.image.revision=$GITHUB_SHA"
+          )
+          docker build "${labels[@]}" -t "$prefix-api:$DOCUMIND_IMAGE_TAG" .
+          docker build "${labels[@]}" -t "$prefix-ollama:$DOCUMIND_IMAGE_TAG" docker/ollama
+
+      - name: Check the built images with PostgreSQL, Redis and local models
+        shell: bash
+        run: |
+          set -euo pipefail
+          DOCUMIND_DB_PASSWORD=$(openssl rand -hex 24)
+          DOCUMIND_API_USER="$(id -u):$(id -g)"
+          export DOCUMIND_DB_PASSWORD DOCUMIND_API_USER
+          export DOCUMIND_UPLOADS_DIR="$RUNNER_TEMP/documind-uploads"
+          mkdir -p "$DOCUMIND_UPLOADS_DIR"
+          trap 'docker compose down --volumes' EXIT
+          docker compose config --quiet
+          docker compose up --no-build -d --wait --wait-timeout 900
+          curl -fsS http://127.0.0.1:5080/swagger/v1/swagger.json -o /dev/null
+          python3 scripts/local.py test
+
+      - name: Publish the verified image pair to GHCR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # An earlier commit can finish CI after a newer push to the same branch.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipped publishing a superseded commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          # Publish both commit tags before moving either branch tag.
+          for component in api ollama; do
+            docker push "$DOCUMIND_IMAGE_PREFIX-$component:$DOCUMIND_IMAGE_TAG"
+          done
+          for component in api ollama; do
+            image="$DOCUMIND_IMAGE_PREFIX-$component"
+            docker tag "$image:$DOCUMIND_IMAGE_TAG" "$image:$GITHUB_REF_NAME"
+            docker push "$image:$GITHUB_REF_NAME"
+            echo "- $image:$DOCUMIND_IMAGE_TAG ($GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          done
