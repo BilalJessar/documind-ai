@@ -3,21 +3,38 @@ name: CD - Publish release images
 on:
   workflow_call:
 
+concurrency:
+  group: ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOCUMIND_IMAGE_TAG: sha-${{ github.sha }}
+
 jobs:
-  publish:
-    name: Check and publish release images
-    runs-on: ubuntu-latest
+  platform:
+    name: Build and check Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-    concurrency:
-      group: ghcr-${{ github.ref }}
-      cancel-in-progress: false
+    outputs:
+      api_amd64: ${{ steps.stage.outputs.api_amd64 }}
+      api_arm64: ${{ steps.stage.outputs.api_arm64 }}
+      ollama_amd64: ${{ steps.stage.outputs.ollama_amd64 }}
+      ollama_arm64: ${{ steps.stage.outputs.ollama_arm64 }}
     env:
+      ARCH: ${{ matrix.arch }}
       COMPOSE_FILE: docker-compose.yml:docker-compose.release.yml
       COMPOSE_PROJECT_NAME: documind-release-check
-      DOCUMIND_IMAGE_TAG: sha-${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -33,8 +50,8 @@ jobs:
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
             --label "org.opencontainers.image.revision=$GITHUB_SHA"
           )
-          docker build "${labels[@]}" -t "$prefix-api:$DOCUMIND_IMAGE_TAG" .
-          docker build "${labels[@]}" -t "$prefix-ollama:$DOCUMIND_IMAGE_TAG" docker/ollama
+          docker build --platform "linux/$ARCH" "${labels[@]}" -t "$prefix-api:$DOCUMIND_IMAGE_TAG" .
+          docker build --platform "linux/$ARCH" "${labels[@]}" -t "$prefix-ollama:$DOCUMIND_IMAGE_TAG" docker/ollama
 
       - name: Check the built images with PostgreSQL, Redis and local models
         shell: bash
@@ -58,35 +75,79 @@ jobs:
             sudo apt-get install -y --no-install-recommends skopeo
           fi
 
-      - name: Publish the verified image pair to GHCR
+      - name: Stage the tested platform images in GHCR
+        id: stage
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # An earlier commit can finish CI after a newer push to the same branch.
-          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
-          if [[ "$head" != "$GITHUB_SHA" ]]; then
-            echo "Skipped publishing a superseded commit." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           auth="$RUNNER_TEMP/ghcr-auth.json"
           archive="$RUNNER_TEMP/release.tar"
           trap 'rm -f "$auth" "$archive"' EXIT
           printf '%s' "$GH_TOKEN" | skopeo login --authfile "$auth" -u "$GITHUB_ACTOR" --password-stdin ghcr.io
           # Export only the tested platform, without Docker's cross-repository mount history.
-          # Publish both commit tags before moving either branch tag.
           for component in api ollama; do
             ref="$DOCUMIND_IMAGE_PREFIX-$component:$DOCUMIND_IMAGE_TAG"
-            docker image save --platform linux/amd64 -o "$archive" "$ref"
+            docker image save --platform "linux/$ARCH" -o "$archive" "$ref"
             skopeo copy --authfile "$auth" --retry-times 3 --format v2s2 \
-              --digestfile "$RUNNER_TEMP/$component.digest" "docker-archive:$archive" "docker://$ref"
+              --digestfile "$RUNNER_TEMP/$component.digest" "docker-archive:$archive" "docker://$ref-$ARCH"
+            echo "${component}_${ARCH}=$(cat "$RUNNER_TEMP/$component.digest")" >> "$GITHUB_OUTPUT"
             rm -f "$archive"
           done
+
+  publish:
+    name: Publish verified multi-platform images
+    needs: platform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Combine both platforms and promote the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_AMD64: ${{ needs.platform.outputs.api_amd64 }}
+          API_ARM64: ${{ needs.platform.outputs.api_arm64 }}
+          OLLAMA_AMD64: ${{ needs.platform.outputs.ollama_amd64 }}
+          OLLAMA_ARM64: ${{ needs.platform.outputs.ollama_arm64 }}
+        run: |
+          set -euo pipefail
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          export DOCKER_CONFIG="$RUNNER_TEMP/ghcr"
+          mkdir -p "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+          # Pin the exact digests produced by the two smoke tests, including on re-runs.
+          declare -A indexes
           for component in api ollama; do
-            image="$DOCUMIND_IMAGE_PREFIX-$component"
-            digest=$(cat "$RUNNER_TEMP/$component.digest")
-            skopeo copy --authfile "$auth" --retry-times 3 --preserve-digests \
-              "docker://$image@$digest" "docker://$image:$GITHUB_REF_NAME"
-            echo "- $image:$DOCUMIND_IMAGE_TAG ($GITHUB_REF_NAME) @$digest" >> "$GITHUB_STEP_SUMMARY"
+            image="$prefix-$component"
+            ref="$image:$DOCUMIND_IMAGE_TAG"
+            amd="${component^^}_AMD64"
+            arm="${component^^}_ARM64"
+            docker buildx imagetools create -t "$ref" "$image@${!amd}" "$image@${!arm}"
+            manifest="$RUNNER_TEMP/$component.json"
+            docker buildx imagetools inspect --raw "$ref" > "$manifest"
+            jq -e --arg amd "${!amd}" --arg arm "${!arm}" '
+              [.manifests[] | [.platform.os, .platform.architecture, .digest]] | sort ==
+              [["linux", "amd64", $amd], ["linux", "arm64", $arm]]
+            ' "$manifest"
+            indexes[$component]="sha256:$(sha256sum "$manifest" | cut -d" " -f1)"
+          done
+
+          # Both commit indexes must be verified before either branch tag can move.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipped promotion of a superseded commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          for component in api ollama; do
+            image="$prefix-$component"
+            digest="${indexes[$component]}"
+            docker buildx imagetools create -t "$image:$GITHUB_REF_NAME" "$image@$digest"
+            docker buildx imagetools inspect --raw "$image:$GITHUB_REF_NAME" | cmp - "$RUNNER_TEMP/$component.json"
+            echo "- $image:$DOCUMIND_IMAGE_TAG ($GITHUB_REF_NAME) @$digest — linux/amd64, linux/arm64" >> "$GITHUB_STEP_SUMMARY"
           done

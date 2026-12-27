@@ -29,7 +29,7 @@ The local Compose stack uses one Ollama server for embeddings and chat. A one-ti
 
 ## Run a published release
 
-Use this path after a successful [publish job](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml). It runs the same local stack using Linux x86-64 images from GitHub Container Registry (GHCR). You need Docker with a recent Compose v2 supporting [`!reset`](https://docs.docker.com/reference/compose-file/merge/#reset-value). Python is optional for the sample test.
+Use this path after a successful [publish job](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml). For multi-platform releases from GitHub Container Registry (GHCR), Docker selects the Linux AMD64 (x86-64) or ARM64 (including Ampere A1) images matching the host. Both use the same tags and Compose files. Older releases may only include AMD64. You need Docker with a recent Compose v2 supporting [`!reset`](https://docs.docker.com/reference/compose-file/merge/#reset-value). Python is optional for the sample test.
 
 1. Download the repository at the release commit or check out that revision. Run the commands from its root. Keep `docker-compose.yml`, `docker-compose.release.yml` and `docker/postgres/init-pgvector.sql` together.
 2. Check the workflow summary for both image names. If the packages are private, use `docker login ghcr.io -u YOUR_GITHUB_USERNAME` with a [classic token with package read access](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry#authenticating-to-the-container-registry) at the password prompt. Never put the token in repository files.
@@ -213,14 +213,23 @@ The [CI workflow](.github/workflows/ci-build-test.yml) runs on pushes to `main`,
 
 After the Release build and tests pass on a push to `main` or `public`, CI calls the [reusable CD workflow](.github/workflows/cd-publish.yml) through `workflow_call`. Pull requests, `develop` pushes and manual CI runs only run verification.
 
-CD builds both images, starts an isolated stack, checks Swagger and runs the sample PDF through the local models. A failed check stops publication. The job checks the current branch tip before publishing to avoid promoting an older run.
+CD builds the API and CPU Ollama images on [native Ubuntu runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for AMD64 and ARM64. Each runner starts an isolated stack, checks Swagger and runs the sample PDF through the local models. The answer must include 45 days and cite page 2.
 
 | Image | Purpose |
 | --- | --- |
 | `ghcr.io/bilaljessar/documind-ai-api` | API, worker and migrations |
 | `ghcr.io/bilaljessar/documind-ai-ollama` | CPU server and setup CLI. Model weights live in the Docker volume. |
 
-The job pushes both `sha-<full commit hash>` tags before updating the corresponding `main` or `public` tags. The branch name `public` does not change package visibility. Check both package access settings in GitHub after the first publish. The publishing job uses the repository's `GITHUB_TOKEN` with package write permission. For an existing package, grant this repository write access under its Actions settings if needed. See [GitHub's container publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images). Publishing does not start a public server.
+Each successful runner stages the tested images under `sha-<full commit hash>-amd64` or `sha-<full commit hash>-arm64`. One platform can finish staging even if the other fails. After both jobs succeed, CD combines their exact digests into a multi-platform index for each `sha-<full commit hash>` tag. It verifies both indexes, checks the current branch tip and promotes the indexes to `main` or `public`. The two branch tags are updated sequentially. Use matching verified commit tags for deployments.
+
+To check a release before pulling, replace `main` below with the desired tag. Both commands should list `linux/amd64` and `linux/arm64`.
+
+```sh
+docker buildx imagetools inspect ghcr.io/bilaljessar/documind-ai-api:main
+docker buildx imagetools inspect ghcr.io/bilaljessar/documind-ai-ollama:main
+```
+
+The branch name `public` does not change package visibility. Check both package access settings in GitHub after the first publish. The publishing jobs use the repository's `GITHUB_TOKEN` with package write permission. For an existing package, grant this repository write access under its Actions settings if needed. See [GitHub's container publishing guide](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images). Publishing does not start a public server.
 
 ### Run the automated suite
 

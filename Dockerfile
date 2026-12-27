@@ -1,13 +1,14 @@
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+ARG TARGETARCH
 WORKDIR /source
 COPY global.json Directory.Build.props ./
 COPY src/DocuMind.Domain/*.csproj src/DocuMind.Domain/
 COPY src/DocuMind.Application/*.csproj src/DocuMind.Application/
 COPY src/DocuMind.Infrastructure/*.csproj src/DocuMind.Infrastructure/
 COPY src/DocuMind.API/*.csproj src/DocuMind.API/
-RUN dotnet restore src/DocuMind.API/DocuMind.API.csproj
+RUN dotnet restore src/DocuMind.API/DocuMind.API.csproj -a "$TARGETARCH"
 COPY src/ src/
-RUN dotnet publish src/DocuMind.API/DocuMind.API.csproj -c Release --no-restore -o /publish /p:UseAppHost=false
+RUN dotnet publish src/DocuMind.API/DocuMind.API.csproj -c Release -a "$TARGETARCH" --no-self-contained --no-restore -o /publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
