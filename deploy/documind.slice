@@ -1,0 +1,8 @@
+[Unit]
+Description=Shared limits for DocuMind containers
+
+[Slice]
+CPUQuota=80%
+MemoryMax=4G
+MemorySwapMax=0
+TasksMax=768

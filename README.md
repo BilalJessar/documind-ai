@@ -29,6 +29,8 @@ The local Compose stack uses one Ollama server for embeddings and chat. A one-ti
 
 ## Run a published release
 
+For a shared Linux host, see the [isolated deployment and recovery guide](deploy/README.md). It uses pinned images, a loopback-only API, developer authentication and scheduled backups.
+
 Use this path after a successful [publish job](https://github.com/BilalJessar/documind-ai/actions/workflows/ci-build-test.yml). For multi-platform releases from GitHub Container Registry (GHCR), Docker selects the Linux AMD64 (x86-64) or ARM64 (including Ampere A1) images matching the host. Both use the same tags and Compose files. Older releases may only include AMD64. You need Docker with a recent Compose v2 supporting [`!reset`](https://docs.docker.com/reference/compose-file/merge/#reset-value). Python is optional for the sample test.
 
 1. Download the repository at the release commit or check out that revision. Run the commands from its root. Keep `docker-compose.yml`, `docker-compose.release.yml` and `docker/postgres/init-pgvector.sql` together.

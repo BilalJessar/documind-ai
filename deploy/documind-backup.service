@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up DocuMind database and original uploads
+After=docker.service
+Requires=docker.service
+StartLimitIntervalSec=2h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/documind
+ExecStart=/bin/bash /opt/documind/backup.sh
+UMask=0077
+Slice=documind.slice
+Nice=15
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=15min
