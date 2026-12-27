@@ -1,6 +1,6 @@
-# Private Linux deployment
+# Linux deployment
 
-The `documind-prod` Compose project runs a pinned API and Ollama release, PostgreSQL with pgvector, and Redis. It binds the API to `127.0.0.1:5080` on the server. The developer dashboard is at `/developer`. Swagger is disabled. Public HTTPS routing is a separate deployment step.
+The `documind-prod` Compose project runs a pinned API and Ollama release, PostgreSQL with pgvector, and Redis. It binds the API to `127.0.0.1:5080` on the server. The developer dashboard is at `/developer`. The optional Nginx virtual host provides public HTTPS and key-protected Swagger documentation. The production API stays in Production mode.
 
 ## First installation
 
@@ -35,6 +35,59 @@ To test from a workstation, use an SSH identity authorized on the host. Replace 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:15080:127.0.0.1:5080 USER@HOST
 ```
+
+## Public HTTPS on an existing Nginx host
+
+Use a DNS name that resolves to the server. If the name embeds the public IP through [sslip.io](https://sslip.io/), an IP change requires a new hostname and certificate. Keep ports 80 and 443 reachable. Leave 5080 private. These steps assume Ubuntu with an existing Certbot account, the shared `options-ssl-nginx.conf` file, and Nginx loading `sites-enabled/*` in the HTTP context. Check existing routes and default hosts before and after installation.
+
+Copy [documind.conf](documind.conf), [export-swagger.sh](export-swagger.sh) and the three `swagger-login.*` files to `/opt/documind/`. The Swagger export requires Python 3 and Nginx with the [auth_request module](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html). For a **first installation**, set `DOMAIN` to the actual lowercase hostname in a root Bash shell. The site name sorts after existing ERP sites to preserve their default routing. Validate every change with `nginx -t` before reloading.
+
+```bash
+set -eu
+cd /opt/documind
+nginx -V 2>&1 | grep -q -- --with-http_auth_request_module
+bash export-swagger.sh
+domain=${DOMAIN:?Set DOMAIN to the DNS name}
+[[ "$domain" =~ ^[a-z0-9][a-z0-9.-]+$ ]]
+site=/etc/nginx/sites-available/zz-documind
+link=/etc/nginx/sites-enabled/zz-documind
+webroot=/var/www/documind-acme
+[[ ! -e "$site" && ! -L "$site" && ! -e "$link" && ! -L "$link" ]]
+install -d -m 0755 "$webroot/.well-known/acme-challenge"
+sed -e '/^# HTTPS/,$d' -e "s/documind\.example\.org/$domain/g" documind.conf > "$site"
+ln -s "$site" "$link"
+if ! nginx -t || ! systemctl reload nginx; then
+    unlink "$link"
+    exit 1
+fi
+certbot certonly --webroot -w "$webroot" --cert-name "$domain" -d "$domain" \
+  --non-interactive --keep-until-expiring --deploy-hook "/usr/bin/systemctl reload nginx"
+cp -p "$site" /opt/documind/nginx-http.save
+sed "s/documind\.example\.org/$domain/g" documind.conf > "$site.new"
+mv -T "$site.new" "$site"
+if ! nginx -t || ! systemctl reload nginx; then
+    cp -p /opt/documind/nginx-http.save "$site"
+    nginx -t && systemctl reload nginx
+    exit 1
+fi
+systemctl is-active certbot.timer
+certbot renew --cert-name "$domain" --dry-run --run-deploy-hooks
+curl -fsS "https://$domain/health"
+```
+
+From another machine, check the HTTP redirect, dashboard, static assets and health response over trusted TLS. Nginx serves a public JSON directory at both `GET /api/v1` and `GET /api/v1/`. It lists dashboard and health links plus common client routes. Use `/health` to check the running services. Check that anonymous requests to `/api/v1/documents` return 401 and that `/api/v1/developers` returns 404.
+
+Provision workspaces over server loopback using the operator credential. Owners use their production owner token at `/developer` to manage keys. Applications use their scoped keys with `/api/v1`. The proxy allows uploads up to the application's 25 MiB file limit with multipart overhead and disables response buffering for streaming chat.
+
+To withdraw the public site, verify that `/etc/nginx/sites-enabled/zz-documind` is the DocuMind symlink, unlink only that symlink, then run `nginx -t && systemctl reload nginx`. Check existing sites again. This leaves the private stack running and removes the HTTP challenge route required for renewals.
+
+## Swagger with a production API key
+
+Visit `/swagger/index.html` over HTTPS. Enter the application's `dm_key_` value without a Bearer prefix. Select **Open Swagger UI**, expand **GET /api/v1/documents**, then select **Try it out** and **Execute**. Requests run against the live workspace. Uploads and deletes change real data. Sign out when finished. Generated curl examples may contain your key.
+
+The login form and generic UI assets are public. Nginx checks the key on each schema fetch via an internal read-only request to the documents endpoint. Each successful login counts as one request. The API authenticates each subsequent operation independently. The schema includes only versioned document and chat operations. A missing or revoked key should return 401 on `/swagger/v1/swagger.json`. Keep the internal authentication path private.
+
+After every API upgrade or rollback, run `bash /opt/documind/export-swagger.sh` as root. This generates the schema and bundled Swagger assets from a disposable copy of the running API image with networking disabled, no production secrets and no mounted data. It switches the static directory symlink after validating the export. Recheck sign-in and a read-only operation. If an export fails, the previous files remain in place.
 
 ## Daily backups
 

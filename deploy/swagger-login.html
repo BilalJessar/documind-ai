@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Swagger UI · DocuMind AI</title>
+  <link rel="stylesheet" href="/swagger/swagger-ui.css">
+  <link rel="stylesheet" href="/swagger/swagger-login.css">
+  <script defer src="/swagger/swagger-ui-bundle.js"></script>
+  <script defer src="/swagger/swagger-login.js"></script>
+</head>
+<body>
+  <header class="mast">
+    <a href="/developer" class="brand">
+      <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+        <rect width="36" height="36" rx="9" fill="#106558"/>
+        <path d="M9 10q4-3 9 0 5-3 9 0v16q-4-3-9 0-5-3-9 0z M18 10v16" fill="none" stroke="white" stroke-width="2"/>
+      </svg>DocuMind AI
+    </a>
+    <span>Swagger UI</span>
+    <button id="logout" hidden>Sign out</button>
+  </header>
+  <main>
+    <form id="login" autocomplete="off">
+      <strong>PRODUCTION · API V1</strong>
+      <h1>Open Swagger UI</h1>
+      <p>Use your application key to explore the API and send requests to your live workspace.</p>
+      <label for="key">API key</label>
+      <input id="key" type="password" placeholder="dm_key_…" required autocomplete="off" spellcheck="false" maxlength="100">
+      <p id="error" role="alert" hidden></p>
+      <button id="open" type="submit" disabled>Open Swagger UI →</button>
+      <p class="hint">Each sign-in uses one request. Your key stays in this tab until you reload or sign out.</p>
+      <a href="/developer">Manage keys in the developer dashboard</a>
+    </form>
+    <div id="swagger-ui"></div>
+  </main>
+</body>
+</html>

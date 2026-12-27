@@ -1,0 +1,19 @@
+body { margin:0; color:#172c31; background:#f4f7f7; font:16px/1.5 system-ui,sans-serif }
+.mast,.brand { display:flex; align-items:center; gap:12px }
+.mast { padding:16px 5vw; background:white; border-bottom:1px solid #dce6e4; color:#566969 }
+.brand { text-decoration:none; font-size:18px; font-weight:700; color:#172c31; padding-right:18px; border-right:1px solid #dce6e4 }
+#login { max-width:400px; margin:clamp(24px,10vh,100px) auto; padding:clamp(24px,5vw,44px); background:white; border:1px solid #dce6e4; border-radius:18px; box-shadow:0 8px 35px #10373709 }
+#login strong { color:#106558; font-size:12px; letter-spacing:.1em }
+#login h1 { margin:8px 0; font-size:30px; letter-spacing:-.03em }
+#login p { color:#506564; margin:8px 0 24px }
+#login label { font-weight:600 }
+#login input,#login button,#logout { padding:12px 14px; border-radius:8px; font:inherit; width:100%; box-sizing:border-box }
+#login input { border:1px solid #a7bdba; margin:7px 0 16px }
+#login button,#logout { color:white; background:#106558; border:0; font-weight:600; cursor:pointer }
+#login button:disabled { opacity:.6 }
+#login .hint,#login a { font-size:14px }
+#login a { color:#106558; font-weight:600 }
+#login .hint { margin:16px 0 }
+#login #error { color:#ad3029; font-size:14px; margin:0 0 14px }
+#logout { width:auto; margin-left:auto; padding:6px 12px; font-size:14px }
+#swagger-ui { background:white }
