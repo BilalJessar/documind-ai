@@ -27,6 +27,10 @@ jobs:
 
       - name: Restore dependencies
         run: dotnet restore DocuMindAI.sln
+      - name: Check deployment safeguards
+        run: |
+          python3 deploy/test_release.py
+          for script in deploy/*.sh; do bash -n "$script"; done
       - name: Build Release
         run: dotnet build DocuMindAI.sln -c Release --no-restore
       - name: Run unit and integration tests

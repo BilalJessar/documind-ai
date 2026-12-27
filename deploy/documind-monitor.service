@@ -1,0 +1,12 @@
+[Unit]
+Description=Check DocuMind health, access boundaries, timers and storage
+After=docker.service nginx.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/documind
+ExecStart=/usr/bin/python3 -u status.py
+UMask=0077
+Slice=documind.slice
+TimeoutStartSec=110
+SyslogIdentifier=documind-monitor

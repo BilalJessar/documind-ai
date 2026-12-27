@@ -10,6 +10,8 @@ public class AiTests
     public void Cloud_mode_requires_explicit_configuration()
     {
         new AiOptions().Validate();
+        Assert.Throws<InvalidOperationException>(() => new AiOptions { EmbeddingBatchSize = 0 }.Validate());
+        Assert.Throws<InvalidOperationException>(() => new AiOptions { EmbeddingBatchSize = 11 }.Validate());
         Assert.Throws<InvalidOperationException>(() => new AiOptions { Mode = "GeminiFreeTier" }.Validate());
         Assert.Throws<InvalidOperationException>(() => new AiOptions
         {

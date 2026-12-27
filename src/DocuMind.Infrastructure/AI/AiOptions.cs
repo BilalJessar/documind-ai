@@ -5,6 +5,7 @@ public sealed class AiOptions
     public string Mode { get; init; } = "Ollama";
     public Uri OllamaEndpoint { get; init; } = new("http://localhost:11434");
     public string EmbeddingModel { get; init; } = "nomic-embed-text";
+    public int EmbeddingBatchSize { get; init; } = 10;
     public string ChatModel { get; init; } = "llama3.2";
     public Uri CloudEndpoint { get; init; } = new("https://generativelanguage.googleapis.com/v1beta/openai/");
     public string? CloudChatModel { get; init; }
@@ -15,6 +16,8 @@ public sealed class AiOptions
 
     public void Validate()
     {
+        if (EmbeddingBatchSize is < 1 or > 10)
+            throw new InvalidOperationException("EmbeddingBatchSize must be between 1 and 10.");
         if (Mode is not ("Ollama" or "GeminiFreeTier" or "OpenAICompatible"))
             throw new InvalidOperationException("Unsupported AIProvider mode.");
         if (!OllamaEndpoint.IsAbsoluteUri || OllamaEndpoint.Scheme is not ("http" or "https")

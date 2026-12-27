@@ -57,8 +57,10 @@ public sealed class DocumentIngestor(
                 }
             }
 
-            if (index == 0) throw new InvalidDataException("No readable text.");
-            document.MarkAsCompleted(index);
+            if (index == 0)
+                document.MarkAsFailed("No readable text found. Upload a text-based file or run OCR on a scanned PDF first.");
+            else
+                document.MarkAsCompleted(index);
             // A single EF Core transaction publishes the chunks and completed status together.
             await db.SaveChangesAsync(cancellationToken);
         }

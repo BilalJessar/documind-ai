@@ -8,6 +8,7 @@ using DocuMind.Infrastructure.Persistence;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -145,6 +146,19 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Small_embedding_requests_preserve_order_across_batches()
+    {
+        await using var factory = _factory.WithWebHostBuilder(host =>
+            host.UseSetting("AIProvider:EmbeddingBatchSize", "1"));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var generator = scope.ServiceProvider.GetRequiredService<IEmbeddingGenerator>();
+        var vectors = await generator.GenerateAsync(
+            ["What is the capital of Japan?", "what is this pdf about?", "Who signed the contract?"], CancellationToken.None);
+        Assert.Equal(3, _model.EmbeddingCalls);
+        Assert.Equal(new[] { 2, 1, 3 }, vectors.Select(v => Array.IndexOf(v, 1f)));
+    }
+
+    [Fact]
     public async Task Blank_pdf_fails_without_exposing_chunks_and_worker_processes_next_file()
     {
         var pdf = new UglyToad.PdfPig.Writer.PdfDocumentBuilder();
@@ -152,7 +166,7 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
         var failed = await Add("empty.pdf", pdf.Build(), "Failed");
         var item = await _client.GetFromJsonAsync<JsonElement>($"/api/documents/{failed}");
         Assert.Equal(0, item.GetProperty("totalChunks").GetInt32());
-        Assert.False(string.IsNullOrWhiteSpace(item.GetProperty("errorMessage").GetString()));
+        Assert.Contains("OCR", item.GetProperty("errorMessage").GetString());
         var fallback = await Ask(_client, "Can you read the file?", failed);
         Assert.Equal("general_ai", fallback.AnswerSource);
         Assert.Empty(fallback.Citations);

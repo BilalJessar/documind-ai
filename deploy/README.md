@@ -89,6 +89,51 @@ The login form and generic UI assets are public. Nginx checks the key on each sc
 
 After every API upgrade or rollback, run `bash /opt/documind/export-swagger.sh` as root. This generates the schema and bundled Swagger assets from a disposable copy of the running API image with networking disabled, no production secrets and no mounted data. It switches the static directory symlink after validating the export. Recheck sign-in and a read-only operation. If an export fails, the previous files remain in place.
 
+## Automatic deployment and monitoring
+
+The production host polls the public repository every five minutes. This keeps SSH credentials out of Actions. A push to `main` runs CI and publishes the tested images. Other branches and pull requests cannot trigger the production poller. The host checks the current head, successful push run and jobs, matching main and commit indexes, both architectures, ARM64 image revision labels and unchanged EF migrations. See the [workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs). Renaming the repository, CI workflow or jobs requires updating the checks in `release.py`.
+
+Install the files from this directory as root after the private stack, HTTPS, Swagger and backup timer are working. The scripts assume the public GitHub repository, public GHCR images, Docker Buildx, the ARM64 host and the Nginx site name above.
+
+```bash
+set -eu
+install -m 0600 release.py status.py test_release.py /opt/documind/
+install -m 0644 documind-{release,monitor}.{service,timer} /etc/systemd/system/
+cd /opt/documind
+python3 test_release.py
+python3 release.py check
+systemctl daemon-reload
+systemctl enable --now documind-release.timer documind-monitor.timer
+python3 status.py
+```
+
+Enabling the release timer authorizes production updates from successful main releases. Restrict main branch writes accordingly. The poller pulls by digest, takes a snapshot, checks for active ingestion and switches only Ollama and API images. These services can be briefly unavailable. It refreshes Swagger, leaving PostgreSQL, Redis, ERP and Nginx configuration untouched. Host scripts, Nginx, model tags and Compose settings are maintained separately. Apply reviewed changes to those files on the host without overwriting the active image pins. The production Compose setting `AIProvider__EmbeddingBatchSize=1` limits each embedding request to a single chunk on the shared CPU.
+
+An activation, health or Swagger failure restores the prior Compose file and images. The next invocation recovers an interrupted switch using `release.pending`. A rejected revision stays in `release.blocked` to prevent a retry loop. Preflight failures leave the running stack intact. Resolve the fault and publish a corrected commit. Schema changes require a reviewed migration and recovery plan. Rollback preserves the live database and uploads. It cannot undo data changes. Retain the previous image pair locally.
+
+To pause automatic updates and switch back to the previous compatible release, wait for the service to finish before running rollback.
+
+```bash
+cd /opt/documind
+systemctl stop documind-release.timer
+systemctl show documind-release.service -p ActiveState -p Result
+# Once inactive, use the saved release.previous file.
+python3 release.py rollback
+systemctl start documind-release.timer
+python3 status.py
+```
+
+### Operator checks
+
+The two-minute monitor checks the API, Docker health and resource limits, local HTTPS routing, certificate expiry, anonymous access, file permissions, free disk, backup freshness, timers and ingestion. Existing failed documents produce warnings. A failed critical check exits nonzero and logs an alert. Logs stay on the host. A host outage or broken external network needs an independent check from outside Oracle.
+
+```bash
+sudo python3 /opt/documind/status.py
+sudo journalctl -u documind-monitor.service -p warning --since today --no-pager
+sudo journalctl -u documind-release.service -n 30 --no-pager
+systemctl list-timers 'documind-*'
+```
+
 ## Daily backups
 
 From `/opt/documind` as root, enable the timer and run the first snapshot manually.

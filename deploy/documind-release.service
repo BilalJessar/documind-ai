@@ -1,0 +1,14 @@
+[Unit]
+Description=Deploy the verified DocuMind main release
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/documind
+ExecStart=/usr/bin/python3 -u release.py deploy
+UMask=0077
+Slice=documind.slice
+Nice=10
+TimeoutStartSec=40min
