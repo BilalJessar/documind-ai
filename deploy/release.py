@@ -1,5 +1,6 @@
 """Pull only a successful main release. Run from /opt/documind via systemd."""
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -15,6 +16,10 @@ COMPOSE = Path("compose.yaml")
 PREVIOUS = Path("release.previous")
 PENDING = Path("release.pending")
 BLOCKED = Path("release.blocked")
+PREVIOUS_HOST = Path("release.previous-host")
+SITE = Path("/etc/nginx/sites-available/zz-documind")
+PUBLIC_STATUS = Path("/var/www/documind-public/release.json")
+HOST_FILES = ("documind.conf", "export-swagger.sh", "backup.sh", "status.py", "test_release.py", "release.py")
 SERVICES = ("api", "ollama")
 JOBS = {"verify", "publish / Build and check Linux amd64",
         "publish / Build and check Linux arm64", "publish / Publish verified multi-platform images"}
@@ -64,6 +69,91 @@ def migrations(sha):
     items = github(f"contents/src/DocuMind.Infrastructure/Persistence/Migrations?ref={sha}")
     require(0 < len(items) < 1000, "Cannot verify migrations")
     return sorted((entry["name"], entry["sha"]) for entry in items)
+
+
+def additive(previous, proposed, image):
+    # Never auto-approve a rewrite, deletion or insertion into applied history.
+    old, new = dict(previous), dict(proposed)
+    snapshot = "ApplicationDbContextModelSnapshot.cs"
+    if any(new.get(k) != v for k, v in old.items() if k != snapshot):
+        return False
+    def ids(files):
+        return sorted(k[:-3] for k in files if re.fullmatch(r"\d{14}_\w+\.cs", k))
+    applied = ids(old)
+    upcoming = ids(new)
+    extra = upcoming[len(applied):]
+    if not applied or not extra or upcoming[:len(applied)] != applied or snapshot not in new:
+        return False
+    if set(new) - set(old) != {i + suffix for i in extra for suffix in (".cs", ".Designer.cs")}:
+        return False
+    history = compose("exec", "-T", "postgres", "psql", "-XAtq", "-U", "postgres", "-d", "documind",
+                      "-c", 'SELECT "MigrationId" FROM "__EFMigrationsHistory" ORDER BY 1')
+    if history.splitlines() != applied:
+        return False
+    result = run("docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop=ALL",
+                 "--security-opt=no-new-privileges", "--memory=384m", "--cgroup-parent=documind.slice",
+                 "--tmpfs", "/tmp:rw,noexec,nosuid,size=32m", image, "--check-migrations", *applied)
+    return result.strip() == b"additive"
+
+
+def bundle(image, target):
+    # Read only these files from the same tested, digest-pinned image. Never copy
+    # Compose, environment files, SSH keys or systemd units from a release.
+    container = run("docker", "create", "--network", "none", image).decode().strip()
+    try:
+        files = {}
+        expected = {item["name"]: item["sha"] for item in github(f"contents/deploy?ref={target}")
+                    if item["type"] == "file"}
+        with tempfile.TemporaryDirectory() as root:
+            for name in HOST_FILES:
+                path = Path(root, name)
+                run("docker", "cp", f"{container}:/release/{name}", str(path))
+                require(not path.is_symlink() and path.is_file() and 0 < path.stat().st_size <= 262144,
+                        "Invalid deployment file " + name)
+                data = path.read_bytes()
+                # Match the Git blob ID of each file to the checked main commit.
+                blob = b"blob " + str(len(data)).encode() + b"\0" + data
+                require(hashlib.sha1(blob, usedforsecurity=False).hexdigest() == expected.get(name),
+                        "Host file does not match the release commit: " + name)
+                files[name] = data.decode("utf-8")
+                if name.endswith(".py"):
+                    ast.parse(files[name], filename=name)
+                if name.endswith(".sh"):
+                    run("bash", "-n", str(path))
+        return files
+    finally:
+        run("docker", "rm", container)
+
+
+def host_files():
+    return {name: Path(name).read_text() for name in HOST_FILES}
+
+
+def install_host(files):
+    require(set(files) == set(HOST_FILES), "Incomplete deployment files")
+    require(Path("/etc/nginx/sites-enabled/zz-documind").resolve() == SITE, "Unexpected site link")
+    host = re.search(r"^\s*server_name ([a-z0-9.-]+);", SITE.read_text(), re.M)[1]
+    rendered = files["documind.conf"].replace("documind.example.org", host)
+    names = re.findall(r"^\s*server_name\s+([^;]+);", rendered, re.M)
+    require(names == [host, host] and "default_server" not in rendered and
+            "location = /_documind_swagger_auth" in rendered and "location = /release.json" in rendered,
+            "Unexpected proxy configuration")
+    changed = SITE.read_text() != rendered
+    if changed:
+        write(SITE, rendered)
+        SITE.chmod(0o644)
+    run("nginx", "-t")
+    for name in HOST_FILES:
+        if Path(name).read_text() != files[name]:
+            write(Path(name), files[name])
+    if changed:
+        run("systemctl", "reload", "nginx")
+
+
+def report(target, status):
+    require(re.fullmatch("[a-f0-9]{40}", target), "Invalid release revision")
+    write(PUBLIC_STATUS, json.dumps({"target": target, "status": status}) + "\n")
+    PUBLIC_STATUS.chmod(0o644)
 
 
 def verify_image(image, expected=None):
@@ -146,14 +236,26 @@ def recover():
     state = json.loads(PENDING.read_text())
     write(BLOCKED, state["target"])
     print("Restoring previous release. Blocking", state["target"], flush=True)
+    if "host" in state:
+        install_host(state["host"])
     activate(state["before"])
+    if "host" in state:
+        report(state["target"], "rolled_back")
     PENDING.unlink()
 
 
-def switch(before, after, target):
-    write(PENDING, json.dumps({"target": target, "before": before}))
+def switch(before, after, target, files=None):
+    state = {"target": target, "before": before}
+    if files is not None:
+        state["host"] = host_files()
+    write(PENDING, json.dumps(state))
     try:
+        if files is not None:
+            install_host(files)
         activate(after)
+        if files is not None:
+            run("python3", "-B", "-c", "import status; status.https()")
+            write(PREVIOUS_HOST, json.dumps({"compose": before, "host": state["host"]}))
         write(PREVIOUS, before)
     except Exception:
         recover()
@@ -171,6 +273,9 @@ def deploy(mode, reviewed_migrations=None):
         after = PREVIOUS.read_text()
         target = revision(after)
         require(active != target, "Already on previous release")
+        saved = json.loads(PREVIOUS_HOST.read_text())
+        require(saved["compose"] == after, "Previous host files do not match the image set")
+        files = saved["host"]
         write(BLOCKED, active)
     else:
         target = head()
@@ -181,12 +286,14 @@ def deploy(mode, reviewed_migrations=None):
         if not approved(target):
             print("Waiting for CI and CD", target)
             return
-        if migrations(active) != migrations(target):
-            # Only a manual, revision-specific review can authorize a schema change.
-            # The unattended service passes no review and keeps the default hold.
-            require(reviewed_migrations == f"{active}..{target}",
-                    "Database migrations changed. Review schema compatibility.")
         after = candidate(before, target)
+        api = current(after)["api"]
+        old, new = migrations(active), migrations(target)
+        if old != new and reviewed_migrations != f"{active}..{target}" and not additive(old, new, api):
+            if mode == "deploy":
+                report(target, "review_required")
+            raise RuntimeError("Database migrations changed. Review schema compatibility.")
+        files = bundle(api, target)
         require(head() == target, "Superseded during preflight")
         if mode == "check":
             print("Verified candidate", target)
@@ -198,7 +305,9 @@ def deploy(mode, reviewed_migrations=None):
     pending = compose("exec", "-T", "postgres", "psql", "-XAtq", "-U", "postgres", "-d", "documind",
                       "-c", "SELECT count(*) FROM documents WHERE status IN ('Pending','Processing')")
     require(pending == "0", "Ingestion active. Retry on the next poll.")
-    switch(before, after, target)
+    report(target, "deploying")
+    switch(before, after, target, files)
+    report(target, "deployed")
     print("Verified deployment", target)
 
 

@@ -23,3 +23,10 @@ public sealed class DailyUsage
     public DateOnly Day { get; init; }
     public int Requests { get; init; }
 }
+
+public sealed class SignupCount
+{
+    public DateOnly Day { get; init; }
+    public required string ClientHash { get; init; }
+    public int Count { get; set; }
+}

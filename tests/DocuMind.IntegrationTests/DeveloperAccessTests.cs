@@ -80,6 +80,40 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task Signup_limits_parallel_requests_and_issues_isolated_owner_keys()
+    {
+        const string path = "/api/v1/signup";
+        using var browser = factory.CreateClient();
+        var name = new { name = "Shared display name" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsJsonAsync(path, name)).StatusCode);
+        browser.DefaultRequestHeaders.Add("X-DocuMind-Signup", "create");
+        Assert.Equal(HttpStatusCode.BadRequest, (await browser.PostAsJsonAsync(path, new { name = " " })).StatusCode);
+        var attempts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => browser.PostAsJsonAsync(path, name)));
+        var accepted = attempts.Where(r => r.StatusCode == HttpStatusCode.Created).ToArray();
+        Assert.Equal(2, accepted.Length);
+        Assert.All(accepted, r => Assert.True(r.Headers.CacheControl?.NoStore));
+        Assert.All(attempts.Except(accepted), r =>
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, r.StatusCode);
+            Assert.NotNull(r.Headers.RetryAfter);
+        });
+        var first = await accepted[0].Content.ReadFromJsonAsync<JsonElement>();
+        var second = await accepted[1].Content.ReadFromJsonAsync<JsonElement>();
+        Assert.NotEqual(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        var token = first.GetProperty("ownerToken").GetString()!;
+        Assert.StartsWith("dm_owner_", token);
+        using var owner = Client(token);
+        using var other = Client(second.GetProperty("ownerToken").GetString()!);
+        using var app = await Application(owner);
+        Assert.Equal(HttpStatusCode.OK, (await app.GetAsync(Docs)).StatusCode);
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement[]>(Keys))!);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/v1/developers", name)).StatusCode);
+        await using var demo = fixture.CreateApi(model.Endpoint);
+        using var disabled = demo.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await disabled.PostAsJsonAsync(path, name)).StatusCode);
+    }
+
+    [Fact]
     public async Task Browser_sessions_survive_reload_and_end_on_logout_rotation_or_revocation()
     {
         using var owner = await Owner("browser");

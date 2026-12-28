@@ -329,6 +329,26 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
                     b.ToTable("document_chunks", (string)null);
                 });
 
+            modelBuilder.Entity("DocuMind.Domain.Entities.SignupCount", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<string>("ClientHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_hash");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.HasKey("Day", "ClientHash");
+
+                    b.ToTable("signup_counts", (string)null);
+                });
+
             modelBuilder.Entity("DocuMind.Domain.Entities.BrowserSession", b =>
                 {
                     b.HasOne("DocuMind.Domain.Entities.Developer", null)

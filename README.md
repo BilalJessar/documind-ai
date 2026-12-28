@@ -168,6 +168,10 @@ For a host process use `DeveloperAccess__Enabled`, `DeveloperAccess__AdminToken`
 
 ### Create a workspace and issue a key
 
+Open [Create a workspace](http://127.0.0.1:5080/developer/index.html#signup) with developer access enabled. Enter a workspace name, select **Generate owner key** and save the key in a password manager. Confirm that you saved it, open the dashboard and create a separate API key for each app. Only the initial response contains the owner key. A workspace name is a label. Reusing it creates a different empty workspace and does not restore access to an existing account.
+
+The operator can still provision workspaces privately with PowerShell.
+
 ```powershell
 $base = "http://127.0.0.1:5080"
 $operatorHeaders = @{ Authorization = "Bearer $env:DOCUMIND_ADMIN_TOKEN" }

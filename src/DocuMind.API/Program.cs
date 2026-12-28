@@ -12,7 +12,18 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.OpenApi.Models;
+
+if (args is ["--check-migrations", .. var applied])
+{
+    using var review = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>()
+        .UseNpgsql("Host=127.0.0.1", options => options.UseVector()).Options);
+    Console.WriteLine(MigrationReview.CanDeploy(review.GetService<IMigrationsAssembly>(), applied)
+        ? "additive" : "review_required");
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers().AddJsonOptions(options =>

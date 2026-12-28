@@ -1,0 +1,54 @@
+name: CD - Verify Oracle deployment
+
+on:
+  workflow_run:
+    workflows: ["CI - Build and test"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  oracle:
+    name: Oracle production
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    env:
+      EXPECTED: ${{ github.event.workflow_run.head_sha }}
+      SITE: https://documind-ai.152-70-6-241.sslip.io
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify the deployed commit and public health
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[a-f0-9]{40}$ ]]
+          echo "Checking Oracle for $EXPECTED" >> "$GITHUB_STEP_SUMMARY"
+          deadline=$((SECONDS + 1500))
+          while (( SECONDS < deadline )); do
+            current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+            if [[ "$current" != "$EXPECTED" ]]; then
+              echo "Superseded by $current. No deployment claimed." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            state=$(curl --max-time 10 -fsS "$SITE/release.json" | jq -r --arg sha "$EXPECTED" \
+              'select(.target == $sha) | .status' || true)
+            case "$state" in
+              deployed)
+                if curl --max-time 15 -fsS "$SITE/health" | jq -e '.status == "Healthy"' >/dev/null; then
+                  echo "Oracle is healthy and running $EXPECTED." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi ;;
+              review_required|rolled_back|failed)
+                echo "Oracle reported $state for $EXPECTED." | tee -a "$GITHUB_STEP_SUMMARY"
+                exit 1 ;;
+            esac
+            sleep 25
+          done
+          echo "No healthy deployment confirmed within 25 minutes. Check the Oracle release journal." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

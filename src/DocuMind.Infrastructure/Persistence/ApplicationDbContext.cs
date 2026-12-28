@@ -19,6 +19,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<DeveloperKey> DeveloperKeys => Set<DeveloperKey>();
     public DbSet<BrowserSession> BrowserSessions => Set<BrowserSession>();
     public DbSet<DailyUsage> DailyUsages => Set<DailyUsage>();
+    public DbSet<SignupCount> SignupCounts => Set<SignupCount>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
@@ -56,6 +57,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             session.Property(s => s.Role).HasMaxLength(16);
             session.HasIndex(s => s.ExpiresAtUtc);
             session.HasOne<Developer>().WithMany().HasForeignKey(s => s.DeveloperId);
+        });
+        modelBuilder.Entity<SignupCount>(signup =>
+        {
+            signup.ToTable("signup_counts");
+            signup.HasKey(s => new { s.Day, s.ClientHash });
+            signup.Property(s => s.ClientHash).HasMaxLength(64);
         });
         modelBuilder.Entity<DailyUsage>(usage =>
         {

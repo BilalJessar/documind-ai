@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV Ocr__Enabled=true
 WORKDIR /app
 COPY --from=build /publish/ ./
+COPY deploy/release.py deploy/status.py deploy/test_release.py deploy/documind.conf deploy/backup.sh deploy/export-swagger.sh /release/
 USER app
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=8s --start-period=30s --retries=4 \

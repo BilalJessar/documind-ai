@@ -4,6 +4,23 @@ const byId = id => document.getElementById(id);
 const session = browserSession("owner");
 let busy = false;
 
+function showAccess() {
+  if (!byId("workspace").hidden || !byId("saveOwner").hidden) return;
+  const signup = location.hash === "#signup";
+  byId("access").hidden = false;
+  byId("login").hidden = signup;
+  byId("signup").hidden = !signup;
+  byId("owner").value = "";
+  byId("error").hidden = true;
+  document.querySelector(".forms").prepend(byId("error"));
+}
+window.addEventListener("hashchange", showAccess);
+
+function protectKey(event) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
 async function api(path, method = "GET", body) {
   const response = await fetch("/api/v1/" + path, {
     method, cache: "no-store", redirect: "error",
@@ -13,8 +30,8 @@ async function api(path, method = "GET", body) {
   if (response.status === 401 || response.status === 403) {
     dismiss();
     byId("workspace").hidden = byId("logout").hidden = true;
-    byId("login").hidden = false;
-    throw new Error("Your session ended. Enter your current owner token.");
+    showAccess();
+    throw new Error("Your session ended. Enter your current owner key.");
   }
   if (!response.ok) throw new Error("Request failed (" + response.status + "). Refresh and try again.");
   return response.status === 204 ? null : response.json();
@@ -33,6 +50,7 @@ function action(id, event, run) {
     } catch (error) {
       byId("error").textContent = error.message;
       byId("error").hidden = false;
+      byId("error").scrollIntoView({ block: "nearest" });
     } finally {
       buttons.forEach(button => button.disabled = false);
       busy = false;
@@ -79,7 +97,10 @@ async function refresh() {
 }
 
 async function openWorkspace() {
+  history.replaceState(null, "", location.pathname);
+  byId("access").hidden = true;
   byId("login").hidden = true;
+  byId("workspace").before(byId("error"));
   byId("logout").hidden = false;
   await refresh();
   byId("workspace").hidden = false;
@@ -89,7 +110,45 @@ action("login", "submit", async () => {
   const token = byId("owner").value.trim();
   byId("owner").value = "";
   if (!await session.login(token))
-    throw new Error("Check the owner token. Application keys cannot open this workspace.");
+    throw new Error("Check your owner key. API keys cannot open this workspace.");
+  await openWorkspace();
+});
+
+action("signup", "submit", async () => {
+  const name = byId("workspaceName").value.trim();
+  if (!name) throw Error("Enter a workspace name.");
+  const response = await fetch("/api/v1/signup", {
+    method: "POST", cache: "no-store", redirect: "error", credentials: "omit",
+    headers: { "Content-Type": "application/json", "X-DocuMind-Signup": "create" },
+    body: JSON.stringify({ name })
+  });
+  if (response.status === 429) throw Error("Signup limit reached. Please try again later.");
+  if (!response.ok) throw Error("Could not create a workspace. Check your details and try again.");
+  const workspace = await response.json();
+  byId("newName").textContent = workspace.name;
+  byId("generated").value = workspace.ownerToken;
+  byId("saved").checked = false;
+  byId("signup").hidden = true;
+  byId("saveOwner").hidden = false;
+  window.addEventListener("beforeunload", protectKey);
+  byId("generated").focus();
+});
+
+action("copyOwner", "click", async () => {
+  byId("generated").select();
+  try {
+    await navigator.clipboard.writeText(byId("generated").value);
+    byId("copyOwner").textContent = "Copied";
+  } catch { throw Error("Copy the selected owner key manually."); }
+});
+
+action("saveOwner", "submit", async () => {
+  if (!byId("saved").checked) return;
+  if (!await session.login(byId("generated").value)) throw Error("Sign in with your saved owner key.");
+  window.removeEventListener("beforeunload", protectKey);
+  byId("generated").value = "";
+  byId("newName").textContent = "";
+  byId("saveOwner").hidden = true;
   await openWorkspace();
 });
 
@@ -128,10 +187,10 @@ action("logout", "click", async () => {
 });
 session.restore().then(active => {
   if (active) return openWorkspace();
-  byId("login").hidden = false;
+  showAccess();
 }).catch(error => {
+  showAccess();
   byId("error").textContent = error.message;
   byId("error").hidden = false;
-  byId("login").hidden = false;
 });
 byId("sample").textContent = 'curl -H "Authorization: Bearer $DOCUMIND_KEY" \\\n  ' + location.origin + '/api/v1/documents';

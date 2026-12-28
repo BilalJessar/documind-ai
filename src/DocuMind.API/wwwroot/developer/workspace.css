@@ -7,7 +7,10 @@ header { background:white; border-bottom:1px solid #dce5e2 }
 .bar { height:76px }
 .brand { font-size:19px; letter-spacing:-.6px }
 .divider { border-left:1px solid #cedad7; padding-left:14px; font-size:14px; color:#536567 }
-#logout { margin-left:auto }
+.docs { margin-left:auto; text-decoration:none; font-size:14px; color:#32655e; font-weight:600 }
+.docs:hover { text-decoration:underline }
+body:has(#access:not([hidden])) { background:radial-gradient(ellipse at 20% 20%,#e4f3ed,transparent 52%),#f5f7f6; min-height:100vh }
+main:has(#access:not([hidden])), .bar { width:min(1000px,92%) }
 main { padding:42px 0 }
 .heading, li { justify-content:space-between }
 small { color:#106558; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:1.7px }
@@ -16,7 +19,25 @@ h1 { margin:4px 0 10px; font-size:clamp(26px,4vw,34px); letter-spacing:-1.2px; l
 h2 { font-size:19px; letter-spacing:-.4px }
 p { color:#52616a; margin-top:6px }
 .panel { margin:18px 0; background:white; border:1px solid #dce5e2; padding:clamp(20px,4vw,32px); border-radius:16px; box-shadow:0 4px 8px #153c3704 }
-#login { max-width:490px; margin:6vh auto 0 }
+#access { margin:clamp(14px,6vh,76px) auto; display:grid; grid-template-columns:43% 1fr; background:white; border:1px solid #d9e6e1; border-radius:24px; overflow:hidden; box-shadow:0 22px 70px #0e493812,0 4px 10px #0e493805 }
+.guide { color:white; padding:42px 38px; background:radial-gradient(ellipse at 60% 30%,#186555,transparent 58%),#103d38; display:flex; flex-direction:column; justify-content:center }
+.guide .eyebrow { color:#b7edda; font:600 12px ui-monospace,monospace; letter-spacing:1.4px; text-transform:uppercase }
+.drawing { width:108%; margin:24px -4% 17px }
+.guide h2 { font-size:26px; letter-spacing:-.8px }
+.guide dl { margin:0 }
+.guide dt { color:#adf3d8; font-size:15px; margin-top:18px; font-weight:650 }
+.guide dd { color:#def0eb; font-size:14px; margin:3px 0 0 }
+.forms { padding:clamp(32px,5vw,64px); align-self:center; min-width:0 }
+.forms h1 { margin:10px 0 14px; letter-spacing:-1.4px }
+.forms .primary { margin:18px 0 10px; padding:14px 18px; width:100%; display:flex; justify-content:space-between; align-items:center }
+.primary span { font-size:20px; line-height:1 }
+.forms input,.forms textarea { padding:14px 16px; border-radius:10px }
+.forms .note { font-size:13px }
+.forms .switch { border-top:1px solid #e2ebe9; padding-top:22px; margin-top:32px; font-size:15px }
+.forms a { color:#066554; font-weight:650; text-underline-offset:3px }
+.forms .ack { display:flex; align-items:center; gap:10px }
+.ack input { margin:0; width:18px; height:18px; accent-color:#106558 }
+#generated { background:#eff8f4; border:1px solid #b1d7c9; display:block; margin-bottom:9px; width:100%; resize:vertical; font:14px/1.5 ui-monospace,monospace; color:#0a493e; overflow-wrap:anywhere }
 label { display:block; font-weight:600; margin:24px 0 8px; font-size:14px }
 input, button { padding:11px 15px; border:1px solid #bfcfcc; font:inherit; border-radius:8px; color:inherit }
 input { width:100%; min-width:0 }
@@ -24,9 +45,7 @@ button { background:#106558; color:white; border-color:transparent; font-weight:
 button:hover { background:#05493f }
 button:disabled { opacity:.65; cursor:wait }
 :focus-visible { outline:3px solid #3aa897; outline-offset:3px }
-#login button { width:100%; margin:14px 0 }
 .note { font-size:14px }
-#login .note { text-align:center }
 .quiet { color:#244749; border-color:#d1ddda; background:white; padding:8px 14px; font-size:14px }
 .quiet:hover { background:#e9f4ef }
 .usage { display:grid; grid-template-columns:3fr 2fr; gap:24px }
@@ -46,7 +65,20 @@ li { border-top:1px solid #e1e8e6; padding:16px 0 0; margin-top:16px; overflow-w
 .code p { color:#dae7e4; font-size:15px }
 .code h2 { margin-top:8px }
 pre { padding:18px; border-radius:8px; overflow:auto; background:#0b2227; color:#b4f0db }
+@media(max-width:800px) {
+  #access { display:flex; flex-direction:column-reverse; border-radius:18px; margin:0 auto }
+  .forms { width:100%; padding:clamp(22px,6vw,42px) }
+  .guide { padding:24px; position:relative }
+  .guide .eyebrow,.guide h2 { display:none }
+  .guide dt:first-child { margin-top:0 }
+  .drawing { display:none }
+}
 @media(max-width:620px) {
+  .bar { height:64px; gap:8px }
+  .brand { font-size:16px; gap:8px }
+  .docs { font-size:13px }
+  .bar:has(#logout:not([hidden])) .docs { display:none }
+  #logout { margin-left:auto }
   .divider { display:none }
   main { padding:18px 0 }
   #create { flex-direction:column; align-items:stretch }

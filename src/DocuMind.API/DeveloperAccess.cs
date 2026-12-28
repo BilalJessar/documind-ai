@@ -15,6 +15,8 @@ public sealed class DeveloperAccess
     public bool Enabled { get; init; }
     public string AdminToken { get; init; } = "";
     public int DailyLimit { get; init; } = 1000;
+    public int DailySignups { get; init; } = 10;
+    public int DailySignupsPerAddress { get; init; } = 2;
 
     public const string Admin = "operator";
     public const string Owner = "owner";

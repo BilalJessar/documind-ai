@@ -1,6 +1,13 @@
 **
 !Directory.Build.props
 !global.json
+!deploy/
+!deploy/release.py
+!deploy/status.py
+!deploy/documind.conf
+!deploy/backup.sh
+!deploy/export-swagger.sh
+!deploy/test_release.py
 !src/
 !src/DocuMind.*/
 !src/DocuMind.*/**/*.cs
