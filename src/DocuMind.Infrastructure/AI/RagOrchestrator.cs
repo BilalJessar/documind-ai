@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Numerics.Tensors;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using DocuMind.Application.Abstractions;
 using Microsoft.SemanticKernel.ChatCompletion;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
@@ -48,6 +49,31 @@ public sealed class RagOrchestrator(IEmbeddingGenerator embeddings, IVectorStore
         Keep exact numbers and units. Respond in the user's language.
         If the requested information is missing, output [0] alone. Do not give unrelated details.
         """;
+
+    // If the model supplies no usable citation, expose a single closely matching
+    // source paragraph. Never attach a citation to the model's unverified text.
+    private static string? MatchingPassage(string question, CitationDto hit)
+    {
+        if (hit.SimilarityScore < 0.75) return null;
+
+        static HashSet<string> Terms(string text) => Regex.Matches(text, @"[\p{L}\p{N}]+")
+            .Select(m => m.Value).Where(word => word.Length >= 4 || word.Any(char.IsDigit))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var terms = Terms(question);
+        if (terms.Count < 4) return null;
+        string? passage = null;
+        foreach (var paragraph in Regex.Split(hit.Snippet, @"(?:\r?\n){2,}"))
+        {
+            var words = Terms(paragraph);
+            var matches = terms.Count(words.Contains);
+            if (matches < 4 || matches * 5 < terms.Count * 4 ||
+                terms.Any(t => t.Any(char.IsDigit) && !words.Contains(t))) continue;
+            if (passage is not null || paragraph.Length > 800) return null;
+            passage = Regex.Replace(paragraph.Trim(), @"\s+", " ");
+        }
+        return passage;
+    }
 
     private async Task<bool> IsOverviewAsync(float[] question, CancellationToken token)
     {
@@ -131,6 +157,12 @@ public sealed class RagOrchestrator(IEmbeddingGenerator embeddings, IVectorStore
             }
             foreach (var text in parser.Read("\n"))
                 yield return new StreamChunkDto(text);
+            if (!overview && used.Count == 0 && MatchingPassage(question, hits[0]) is { } passage)
+            {
+                var hit = hits[0];
+                used.Add(hit);
+                yield return new StreamChunkDto($"“{passage}” [Source: {hit.FileName}, Page {hit.PageNumber}]");
+            }
         }
         if (used.Count > 0)
         {

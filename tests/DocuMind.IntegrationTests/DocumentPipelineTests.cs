@@ -146,6 +146,28 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Uncited_answers_can_recover_only_a_close_unique_source_paragraph()
+    {
+        const string question = "Within how many days is payment due after receiving the invoice?";
+        const string clause = "Payment is due within 45 days after receiving\nthe invoice.";
+        var id = await Add("terms.txt", Encoding.UTF8.GetBytes("Terms\n\n" + clause));
+        _model.DocumentReply = _ => ["[0] Unsupported guess of 30 days"];
+        var answer = await Ask(_client, question, id);
+        Assert.Contains("Payment is due within 45 days after receiving the invoice.", answer.Answer);
+        Assert.DoesNotContain("30 days", answer.Answer);
+        Assert.Equal(1, Assert.Single(answer.Citations).PageNumber);
+
+        foreach (var unsupported in new[] { "Missing detail?", "Is payment due within 5 days after receiving the invoice?" })
+        {
+            var fallback = await Ask(_client, unsupported, id);
+            Assert.Equal("general_ai", fallback.AnswerSource);
+            Assert.Empty(fallback.Citations);
+        }
+        var ambiguous = await Add("conflicting.txt", Encoding.UTF8.GetBytes(clause + "\n\n" + clause.Replace("45", "60")));
+        Assert.Empty((await Ask(_client, question, ambiguous)).Citations);
+    }
+
+    [Fact]
     public async Task Persistent_embedding_failure_stops_after_three_attempts()
     {
         _model.EmbeddingStatus = _ => 503;
