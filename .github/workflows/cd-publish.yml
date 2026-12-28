@@ -67,6 +67,7 @@ jobs:
           docker compose up --no-build -d --wait --wait-timeout 900
           curl -fsS http://127.0.0.1:5080/swagger/v1/swagger.json -o /dev/null
           python3 scripts/local.py test
+          python3 scripts/local.py test-ocr
 
       - name: Ensure Skopeo is available
         run: |

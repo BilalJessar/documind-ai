@@ -146,6 +146,16 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Persistent_embedding_failure_stops_after_three_attempts()
+    {
+        _model.EmbeddingStatus = _ => 503;
+        var id = await Add("unavailable.txt", "Temporary service outage"u8.ToArray(), "Failed");
+        var result = await WaitForProcessing(id, "Failed");
+        Assert.Equal(3, _model.EmbeddingCalls);
+        Assert.Equal(0, result.GetProperty("totalChunks").GetInt32());
+    }
+
+    [Fact]
     public async Task Small_embedding_requests_preserve_order_across_batches()
     {
         await using var factory = _factory.WithWebHostBuilder(host =>

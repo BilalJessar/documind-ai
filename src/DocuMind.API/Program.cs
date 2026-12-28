@@ -5,6 +5,7 @@ using DocuMind.API;
 using DocuMind.API.Middleware;
 using DocuMind.Infrastructure;
 using DocuMind.Infrastructure.AI;
+using DocuMind.Infrastructure.DocumentProcessing;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -62,6 +63,8 @@ builder.Services.AddPersistence(builder.Configuration.GetConnectionString("Defau
 builder.Services.AddDocumentAI(builder.Configuration.GetSection("AIProvider").Get<AiOptions>() ?? new(),
     builder.Configuration["StorageRoot"] ?? Path.Combine(builder.Environment.ContentRootPath, ".local", "uploads"));
 builder.Services.AddRuntimeServices(builder.Configuration.GetConnectionString("Redis") ?? "127.0.0.1:56379");
+if (builder.Configuration.GetValue<bool>("Ocr:Enabled"))
+    builder.Services.AddSingleton<IPdfPageOcr>(new TesseractPageOcr(builder.Configuration["Ocr:Languages"] ?? "eng"));
 
 var app = builder.Build();
 if (app.Configuration.GetValue<bool>("Database:ApplyMigrations"))

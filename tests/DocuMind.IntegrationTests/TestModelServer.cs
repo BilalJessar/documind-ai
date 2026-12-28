@@ -16,6 +16,7 @@ internal sealed class TestModelServer : IAsyncDisposable
     public int ChatCalls => Volatile.Read(ref chatCalls);
     public int GeneralCalls => Volatile.Read(ref generalCalls);
     public int EmbeddingCalls => Volatile.Read(ref embeddingCalls);
+    public Func<int, int>? EmbeddingStatus { get; set; }
     public string[] Installed { get; set; } = ["nomic-embed-text:latest", "llama3.2:latest"];
     public Func<JsonElement, string[]>? DocumentReply { get; set; }
     public Task? ContinueAfterFirstPart { get; set; }
@@ -30,7 +31,9 @@ internal sealed class TestModelServer : IAsyncDisposable
         model.MapPost("/v1/embeddings", (JsonElement body) =>
         {
             Assert.Equal("nomic-embed-text", body.GetProperty("model").GetString());
-            Interlocked.Increment(ref embeddingCalls);
+            var attempt = Interlocked.Increment(ref embeddingCalls);
+            if (EmbeddingStatus?.Invoke(attempt) is >= 400 and var status)
+                return Results.StatusCode(status);
             var input = body.GetProperty("input");
             string[] texts = input.ValueKind == JsonValueKind.Array
                 ? input.EnumerateArray().Select(x => x.GetString()!).ToArray() : [input.GetString()!];

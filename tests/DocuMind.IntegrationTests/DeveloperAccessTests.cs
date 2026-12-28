@@ -116,6 +116,46 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task Failed_upload_can_be_reprocessed_once_in_its_workspace_with_the_same_id()
+    {
+        using var owner = await Owner("Recovery");
+        using var other = await Owner("Isolated");
+        using var app = await Application(owner);
+        using var stranger = await Application(other);
+        model.EmbeddingStatus = attempt => attempt switch { 1 => 400, 2 => 503, _ => 200 };
+        var id = await Add(app, "recover.txt");
+        var url = $"{Docs}/{id}";
+        var retry = url + "/reprocess";
+        async Task<JsonElement> WaitAsync()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            while (true)
+            {
+                var item = await app.GetFromJsonAsync<JsonElement>(url, timeout.Token);
+                if (item.GetProperty("status").GetString() is "Failed" or "Completed") return item;
+                await Task.Delay(75, timeout.Token);
+            }
+        }
+
+        Assert.Equal("Failed", (await WaitAsync()).GetProperty("status").GetString());
+        Assert.Equal(1, model.EmbeddingCalls);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.PostAsync(retry, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsync(retry, null)).StatusCode);
+        var attempts = await Task.WhenAll(app.PostAsync(retry, null), app.PostAsync(retry, null));
+        Assert.Equal(url, Assert.Single(attempts, r => r.StatusCode == HttpStatusCode.Accepted).Headers.Location?.ToString());
+        Assert.Single(attempts, r => r.StatusCode == HttpStatusCode.Conflict);
+        var result = await WaitAsync();
+        Assert.Equal("Completed", result.GetProperty("status").GetString());
+        Assert.Equal(id, result.GetProperty("id").GetGuid());
+        Assert.Equal(1, result.GetProperty("totalChunks").GetInt32());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("errorMessage").ValueKind);
+        Assert.Equal(3, model.EmbeddingCalls);
+        Assert.Equal(HttpStatusCode.Conflict, (await app.PostAsync(retry, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await app.DeleteAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await app.PostAsync(retry, null)).StatusCode);
+    }
+
+    [Fact]
     public async Task Duplicate_checks_retrieval_and_deletes_are_isolated_even_with_the_same_file()
     {
         using var first = await Owner("First");

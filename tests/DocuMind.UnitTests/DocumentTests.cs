@@ -15,6 +15,7 @@ public class DocumentTests
         _document.MarkAsProcessing();
         Assert.Equal(DocumentStatus.Processing, _document.Status);
         _document.MarkAsCompleted(2);
+        Assert.Throws<DomainException>(_document.Requeue);
         Assert.Equal(DocumentStatus.Completed, _document.Status);
         Assert.Equal(2, _document.TotalChunks);
         Assert.NotNull(_document.ProcessedAtUtc);
@@ -23,7 +24,7 @@ public class DocumentTests
     }
 
     [Fact]
-    public void Failure_is_terminal_and_preserves_the_error()
+    public void Only_a_failed_document_can_be_requeued_and_clears_failure_metadata()
     {
         _document.MarkAsProcessing();
         _document.MarkAsFailed("empty file");
@@ -31,6 +32,13 @@ public class DocumentTests
         Assert.Equal("empty file", _document.ErrorMessage);
         Assert.Throws<DomainException>(() => _document.MarkAsCompleted(1));
         Assert.Throws<DomainException>(_document.MarkAsProcessing);
+        _document.Requeue();
+        Assert.Equal(DocumentStatus.Pending, _document.Status);
+        Assert.Null(_document.ErrorMessage);
+        Assert.Null(_document.ProcessedAtUtc);
+        Assert.Throws<DomainException>(_document.Requeue);
+        _document.MarkAsProcessing();
+        Assert.Throws<DomainException>(_document.Requeue);
     }
 
     [Fact]

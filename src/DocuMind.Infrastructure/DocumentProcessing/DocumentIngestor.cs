@@ -58,7 +58,7 @@ public sealed class DocumentIngestor(
             }
 
             if (index == 0)
-                document.MarkAsFailed("No readable text found. Upload a text-based file or run OCR on a scanned PDF first.");
+                document.MarkAsFailed("No readable text found. Check the scan quality and OCR language, or upload a text-based file.");
             else
                 document.MarkAsCompleted(index);
             // A single EF Core transaction publishes the chunks and completed status together.
@@ -74,7 +74,13 @@ public sealed class DocumentIngestor(
             {
                 failed.MarkAsFailed(ex switch
                 {
-                    OperationCanceledException => "Processing interrupted.",
+                    OperationCanceledException when cancellationToken.IsCancellationRequested => "Processing interrupted.",
+                    TimeoutException => "OCR timed out. Try reprocessing the document.",
+                    OcrException => "OCR could not read a page. Check the PDF and OCR configuration.",
+                    System.ClientModel.ClientResultException or HttpRequestException or OperationCanceledException
+                        => "Embedding request failed. Check the model service before reprocessing.",
+                    AggregateException a when a.Flatten().InnerExceptions.Any(e => e is OperationCanceledException or HttpRequestException)
+                        => "Embedding retries exhausted. Try reprocessing the document later.",
                     FileNotFoundException => "Source file missing.",
                     InvalidDataException => "Invalid document or embedding response.",
                     _ => "Document processing failed."

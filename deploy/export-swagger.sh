@@ -41,6 +41,10 @@ path = Path(sys.argv[1])
 spec = json.loads(path.read_text())
 allowed = {"/api/v1/" + route for route in (
     "documents", "documents/{id}", "chat/ask", "chat/stream", "chat/diagram")}
+# The previous verified release still needs to export its own schema on rollback.
+retry = "/api/v1/documents/{id}/reprocess"
+if retry in spec["paths"]:
+    allowed.add(retry)
 spec["paths"] = {k:v for k,v in spec["paths"].items() if k in allowed}
 if spec["paths"].keys() != allowed or "Bearer" not in spec["components"]["securitySchemes"]:
     raise SystemExit("Unexpected API routes or authentication scheme")

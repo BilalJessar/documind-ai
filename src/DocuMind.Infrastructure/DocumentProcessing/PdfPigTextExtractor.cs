@@ -4,7 +4,7 @@ using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace DocuMind.Infrastructure.DocumentProcessing;
 
-public sealed class PdfPigTextExtractor : ITextExtractor
+public sealed class PdfPigTextExtractor(IPdfPageOcr? ocr = null) : ITextExtractor
 {
     public string ContentType => "application/pdf";
 
@@ -14,7 +14,17 @@ public sealed class PdfPigTextExtractor : ITextExtractor
         foreach (var page in pdf.GetPages())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            yield return new TextPage(page.Number, ContentOrderTextExtractor.GetText(page));
+            var text = ContentOrderTextExtractor.GetText(page);
+            if (ocr is not null && string.IsNullOrWhiteSpace(text))
+            {
+                try { text = ocr.Read(input, page.Number, cancellationToken); }
+                catch (TimeoutException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Retry just this page with a fresh renderer and a fresh working directory.
+                    text = ocr.Read(input, page.Number, cancellationToken);
+                }
+            }
+            yield return new TextPage(page.Number, text);
         }
     }
 }

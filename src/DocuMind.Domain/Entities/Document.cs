@@ -37,6 +37,15 @@ public sealed class Document : BaseEntity
         Status = DocumentStatus.Processing;
     }
 
+    public void Requeue()
+    {
+        RequireStatus(DocumentStatus.Failed);
+        Status = DocumentStatus.Pending;
+        ErrorMessage = null;
+        ProcessedAtUtc = null;
+        TotalChunks = 0;
+    }
+
     public void MarkAsCompleted(int chunkCount)
     {
         RequireStatus(DocumentStatus.Processing);

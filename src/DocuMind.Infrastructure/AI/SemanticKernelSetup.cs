@@ -1,4 +1,5 @@
 using System.ClientModel;
+using System.ClientModel.Primitives;
 using DocuMind.Application.Abstractions;
 using DocuMind.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.AI;
@@ -16,8 +17,9 @@ public static class SemanticKernelSetup
         options.Validate();
         services.AddSingleton(options);
 
+        var endpoint = new Uri(options.OllamaEndpoint, "/v1");
         var local = new OpenAIClient(new ApiKeyCredential("ollama"),
-            new OpenAIClientOptions { Endpoint = new Uri(options.OllamaEndpoint, "/v1") });
+            new OpenAIClientOptions { Endpoint = endpoint });
         var cloud = options.Mode != "Ollama";
         var chat = cloud
             ? new OpenAIClient(new ApiKeyCredential(options.ApiKey!),
@@ -26,7 +28,14 @@ public static class SemanticKernelSetup
 
         // Keep document and query embeddings in the same vector space when switching chat models.
         var kernel = services.AddKernel();
-        services.AddSingleton(local.GetEmbeddingClient(options.EmbeddingModel).AsIEmbeddingGenerator());
+        // One retry layer per embedding request. Do not replay completed batches or streamed chat.
+        var embeddings = new OpenAIClient(new ApiKeyCredential("ollama"), new OpenAIClientOptions
+        {
+            Endpoint = endpoint,
+            RetryPolicy = new ClientRetryPolicy(2),
+            NetworkTimeout = TimeSpan.FromMinutes(2)
+        });
+        services.AddSingleton(embeddings.GetEmbeddingClient(options.EmbeddingModel).AsIEmbeddingGenerator());
         kernel.AddOpenAIChatCompletion(cloud ? options.CloudChatModel! : options.ChatModel, chat);
 
         services.AddDocumentIngestion<SemanticKernelEmbeddings>(storageRoot);

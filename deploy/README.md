@@ -91,6 +91,8 @@ After every API upgrade or rollback, run `bash /opt/documind/export-swagger.sh` 
 
 ## Automatic deployment and monitoring
 
+For the OCR release, install the updated `documind.conf` and `export-swagger.sh` on existing hosts alongside the API rollout. Render the Nginx hostname as above, run `nginx -t`, reload and verify the protected schema lists `POST /api/v1/documents/{id}/reprocess`. The exporter also accepts the previous release's schema during rollback. The API image bundles Poppler and Tesseract and processes scans inside the API resource limits.
+
 The production host polls the public repository every five minutes. This keeps SSH credentials out of Actions. A push to `main` runs CI and publishes the tested images. Other branches and pull requests cannot trigger the production poller. The host checks the current head, successful push run and jobs, matching main and commit indexes, both architectures, ARM64 image revision labels and unchanged EF migrations. See the [workflow runs API](https://docs.github.com/en/rest/actions/workflow-runs). Renaming the repository, CI workflow or jobs requires updating the checks in `release.py`.
 
 Install the files from this directory as root after the private stack, HTTPS, Swagger and backup timer are working. The scripts assume the public GitHub repository, public GHCR images, Docker Buildx, the ARM64 host and the Nginx site name above.

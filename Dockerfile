@@ -11,7 +11,10 @@ COPY src/ src/
 RUN dotnet publish src/DocuMind.API/DocuMind.API.csproj -c Release -a "$TARGETARCH" --no-self-contained --no-restore -o /publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-urd tesseract-ocr-ara \
+    && rm -rf /var/lib/apt/lists/*
+ENV Ocr__Enabled=true
 WORKDIR /app
 COPY --from=build /publish/ ./
 USER app

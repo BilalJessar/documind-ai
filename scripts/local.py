@@ -117,11 +117,11 @@ def start():
             server.wait(timeout=15)
 
 
-def test():
+def test(sample="payment-policy.pdf"):
     print(request(API + "/health"))
     endpoint = API + "/api/documents"
     upload = subprocess.check_output(["curl", "--silent", "--show-error", "--write-out", "\\n%{http_code}",
-                                      "-F", "file=@samples/payment-policy.pdf;type=application/pdf", endpoint])
+                                      "-F", f"file=@samples/{sample};type=application/pdf", endpoint])
     body, status = upload.rsplit(b"\n", 1)
     if status == b"202":
         doc = json.loads(body)
@@ -159,12 +159,14 @@ def test():
 if __name__ == "__main__":
     os.chdir(ROOT)
     try:
-        if sys.argv[1:] not in ([], ["test"], ["docker"]):
-            sys.exit("Usage: py scripts/local.py [docker|test]")
-        configure(test_only=sys.argv[1:] == ["test"])
+        if sys.argv[1:] not in ([], ["test"], ["test-ocr"], ["docker"]):
+            sys.exit("Usage: py scripts/local.py [docker|test|test-ocr]")
+        configure(test_only=sys.argv[1:] in (["test"], ["test-ocr"]))
         API = "http://127.0.0.1:" + ENV.get("DOCUMIND_API_PORT", "5080")
         if sys.argv[1:] == ["test"]:
             test()
+        elif sys.argv[1:] == ["test-ocr"]:
+            test("scanned-policy.pdf")
         elif sys.argv[1:] == ["docker"]:
             run("docker", "compose", "up", "--build", "-d", "--wait")
             print(f"Ready at {API}/swagger and {API}/health")

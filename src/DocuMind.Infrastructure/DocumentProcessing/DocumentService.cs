@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using DocuMind.Application.Abstractions;
 using DocuMind.Application.Documents;
 using DocuMind.Domain.Entities;
+using DocuMind.Domain.Enums;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -82,6 +83,41 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
 
     public Task<DocumentInfo?> FindAsync(Guid id, CancellationToken token) =>
         db.Documents.Where(d => d.Id == id).Select(Project).SingleOrDefaultAsync(token);
+
+    public async Task<ReprocessStatus> ReprocessAsync(Guid id, CancellationToken token)
+    {
+        // The workspace filter also applies to the initial lookup and queue compensation.
+        var document = await db.Documents.SingleOrDefaultAsync(d => d.Id == id, token);
+        if (document is null) return ReprocessStatus.NotFound;
+        if (document.Status != DocumentStatus.Failed) return ReprocessStatus.NotFailed;
+        if (!File.Exists(storage.PathFor(id))) return ReprocessStatus.MissingSource;
+
+        var error = document.ErrorMessage;
+        var processed = document.ProcessedAtUtc;
+        document.Requeue();
+        try
+        {
+            // Status is an EF concurrency token. Only one caller can claim the failure.
+            await db.SaveChangesAsync(token);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return await db.Documents.AnyAsync(d => d.Id == id, token)
+                ? ReprocessStatus.NotFailed : ReprocessStatus.NotFound;
+        }
+
+        try { await queue.EnqueueAsync(id, token); }
+        catch
+        {
+            await db.Documents.Where(d => d.Id == id && d.Status == DocumentStatus.Pending)
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(d => d.Status, DocumentStatus.Failed)
+                    .SetProperty(d => d.ProcessedAtUtc, processed)
+                    .SetProperty(d => d.ErrorMessage, error), CancellationToken.None);
+            throw;
+        }
+        return ReprocessStatus.Accepted;
+    }
 
     public async Task<DocumentPage> ListAsync(int page, int pageSize, CancellationToken token)
     {

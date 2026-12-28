@@ -43,6 +43,22 @@ public sealed class DocumentsController(IDocumentService documents) : Controller
     public async Task<ActionResult<DocumentInfo>> Get(Guid id, CancellationToken token) =>
         await documents.FindAsync(id, token) is { } found ? Ok(found) : NotFound();
 
+    [HttpPost("{id:guid}/reprocess")]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Reprocess(Guid id, CancellationToken token)
+    {
+        var path = Request.Path.Value!.TrimEnd('/');
+        return await documents.ReprocessAsync(id, token) switch
+        {
+            ReprocessStatus.Accepted => Accepted(Request.PathBase + path[..path.LastIndexOf('/')]),
+            ReprocessStatus.NotFound => NotFound(),
+            ReprocessStatus.MissingSource => Problem(statusCode: 409, title: "Original upload is missing. Restore the file before retrying."),
+            _ => Problem(statusCode: 409, title: "Only failed documents can be reprocessed.")
+        };
+    }
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken token) =>
         await documents.DeleteAsync(id, token) ? NoContent() : NotFound();

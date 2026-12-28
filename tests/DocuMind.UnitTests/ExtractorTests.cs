@@ -11,6 +11,33 @@ namespace DocuMind.UnitTests;
 
 public class ExtractorTests
 {
+    private sealed class TestOcr : IPdfPageOcr
+    {
+        public List<int> Pages { get; } = [];
+        public string Read(Stream input, int page, CancellationToken token)
+        {
+            Pages.Add(page);
+            if (Pages.Count == 1) throw new TimeoutException();
+            return "Recovered scan";
+        }
+    }
+
+    [Fact]
+    public void Mixed_pdf_retries_only_the_scanned_page_and_keeps_page_numbers()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        builder.AddPage(300, 300).AddText("Typed clause", 12, new PdfPoint(20, 200), font);
+        builder.AddPage(300, 300);
+        using var input = new MemoryStream(builder.Build());
+        var ocr = new TestOcr();
+        var pages = new PdfPigTextExtractor(ocr).Extract(input).ToArray();
+        Assert.Contains("Typed clause", pages[0].Text);
+        Assert.Equal("Recovered scan", pages[1].Text);
+        Assert.Equal(2, pages[1].PageNumber);
+        Assert.Equal(new[] { 2, 2 }, ocr.Pages);
+    }
+
     [Fact]
     public void Pdf_retains_physical_page_numbers()
     {

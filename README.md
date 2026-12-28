@@ -139,6 +139,7 @@ Keep the demo on a trusted local machine. Uploaded files and extracted text stay
 | `POST /api/documents` | Multipart field `file`, up to 25 MiB. Returns 202 and a status URL, 400 for invalid files, 409 for duplicate content, or 413 for oversized files. |
 | `GET /api/documents?page=1&pageSize=20` | Newest first, up to 100 items per page. |
 | `GET /api/documents/{id}` | Status, chunk count, file metadata and diagnostics. |
+| `POST /api/v1/documents/{id}/reprocess` | Retry a failed document in the same workspace. No request body. Returns 202 with the status URL, 404 if inaccessible or 409 if the state or source prevents retry. |
 | `DELETE /api/documents/{id}` | Removes the upload and its chunks. Returns 204, or 404 for an unknown ID. |
 | `GET /health` | Checks the document table, Redis ping and required local models. Returns 503 on dependency failure or a missing model. |
 
@@ -280,9 +281,17 @@ Use `docker compose stop` to stop both services while retaining PostgreSQL data.
 ## Ingestion behavior
 
 1. The producer stores a file under `DocumentStorage.PathFor(document.Id)`, saves a pending document and enqueues its ID. The integration tests demonstrate this flow.
-2. The worker reads PDF text by physical page. DOCX uses explicit page breaks and TXT uses form feeds. Automatic Word pagination depends on rendering. Scanned images require a separate OCR step.
+2. The worker reads PDF text by physical page. In Docker, pages without extractable text fall back to local Poppler and Tesseract OCR. Mixed PDFs retain their page numbers. DOCX uses explicit page breaks and TXT uses form feeds. Automatic Word pagination depends on rendering.
 3. The chunker prefers paragraph and sentence boundaries, using the local cl100k_base tokenizer. It targets up to 500 tokens per chunk with up to 100 tokens of overlap within a page. The embedding model may count tokens differently.
-4. The worker requests up to ten 768-dimensional embeddings per batch. EF Core commits the chunks and completed status together. Failure clears staged data and records a diagnostic.
+4. The worker requests up to ten 768-dimensional embeddings per batch. The embedding client retries transient requests up to twice with backoff. Each request has a two-minute network timeout. EF Core commits the chunks and completed status together. Failure clears staged data and records a diagnostic.
+
+### Scanned PDFs and recovery
+
+Docker includes English, Urdu and Arabic language data. English is the default. Set the API environment variable `Ocr__Languages=eng+urd` or `eng+ara` for mixed-language scans. For a host process, install `pdftoppm` and `tesseract` with the relevant language data on PATH and set `Ocr__Enabled=true`. Native text extraction works without those tools. An OCR timeout gets one additional attempt on that page, with 90 seconds per attempt. Poor scans and empty pages can still yield no text.
+
+Run `py scripts/local.py test-ocr` against the local Docker demo with developer access disabled. This uploads an image-only PDF, checks the answer and source page and removes the test upload. Both release architectures run the same check.
+
+In Swagger, select **POST /api/v1/documents/{id}/reprocess** and enter the failed document ID. The same application key that can read the document can retry it. Poll the returned location until processing ends. The original file, document ID and creation time are preserved. Pending, processing and completed documents cannot be queued again. The unversioned alias also works.
 
 The queue is in memory. A process restart can leave queued or in-flight documents pending or processing. The API registers the worker with `SemanticKernelEmbeddings`. The storage directory defaults to `.local/uploads` under the API project and can be changed with `StorageRoot`.
 
