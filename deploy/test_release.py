@@ -56,6 +56,17 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "migrations changed"):
                 release.deploy("deploy")
 
+    def test_manual_schema_review_is_bound_to_both_revisions(self):
+        with patch("release.revision", return_value="old"), patch("release.head", return_value="new"), \
+             patch("release.approved", return_value=True), patch("release.migrations", side_effect=lambda sha: [sha]), \
+             patch("release.candidate", return_value="image") as candidate:
+            for review in ("other..new", "old..other"):
+                with self.assertRaisesRegex(RuntimeError, "migrations changed"):
+                    release.deploy("check", review)
+            candidate.assert_not_called()
+            release.deploy("check", "old..new")
+            candidate.assert_called_once_with("old", "new")
+
     @patch("release.revision", return_value="old")
     @patch("release.approved", return_value=True)
     def test_superseded_release_and_failed_backup_do_not_switch(self, *_):

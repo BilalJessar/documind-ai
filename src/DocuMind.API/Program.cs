@@ -92,6 +92,7 @@ app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (access.Enabled)
 {
+    app.MapBrowserSessions();
     app.MapGet("/developer", () => Results.Redirect("/developer/index.html")).ExcludeFromDescription();
     app.UseStaticFiles(new StaticFileOptions
     {
@@ -99,6 +100,8 @@ if (access.Enabled)
         {
             var headers = file.Context.Response.Headers;
             headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+            if (file.Context.Request.Path.StartsWithSegments("/swagger"))
+                headers.ContentSecurityPolicy += "; style-src 'self' 'unsafe-inline'; img-src 'self' data:";
             headers.XContentTypeOptions = "nosniff";
             headers.CacheControl = "no-store";
         }
@@ -107,6 +110,12 @@ if (access.Enabled)
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
+    if (access.Enabled)
+        app.UseSwaggerUI(options =>
+        {
+            options.RoutePrefix = "swagger/full";
+            options.SwaggerEndpoint("/swagger/v1/swagger.json", "DocuMind API");
+        });
     app.UseSwaggerUI();
     app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
 }

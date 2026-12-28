@@ -175,7 +175,9 @@ $workspace = Invoke-RestMethod -Method Post -Uri "$base/api/v1/developers" -Head
 $workspace.ownerToken | Set-Clipboard
 ```
 
-Save this one-time owner token privately. Open the [developer dashboard](http://127.0.0.1:5080/developer), paste the token, name a key and choose **Create key**. Save the application key immediately. The dashboard keeps the owner token in memory until sign-out or reload. Copying a credential places it on the system clipboard.
+Save this one-time owner token privately. Open the [developer dashboard](http://127.0.0.1:5080/developer), paste the token, name a key and choose **Create key**. Save the application key immediately. Copying a credential places it on the system clipboard.
+
+The dashboard and Swagger remember separate sign-ins across page reloads and browser restarts. Each uses an HttpOnly, SameSite=Strict cookie with a random session ID and a renewable 365-day lifetime. Production requires HTTPS. Signing out ends that session across tabs in the same browser. Sign out of both tools on shared devices. Clearing cookies, using a new browser, a long period of inactivity, owner token rotation or key revocation can require signing in again. New keys are still displayed only once.
 
 | Bearer credential | Access |
 | --- | --- |
@@ -185,7 +187,7 @@ Save this one-time owner token privately. Open the [developer dashboard](http://
 
 ### Call the API from a server
 
-Supply the application key in the server's `DOCUMIND_KEY` environment variable. Keep credentials out of client-side code and source control. In Swagger, paste the key in **Authorize**. For PowerShell, run the following after setting the variable.
+Supply the application key in the server's `DOCUMIND_KEY` environment variable. Keep credentials out of client-side code and source control. In Swagger, paste the key in **Open Swagger UI**. In development with developer access enabled, use `/swagger/full/index.html` for the full schema and manual Bearer authorization. For PowerShell, run the following after setting the variable.
 
 ```powershell
 $headers = @{ Authorization = "Bearer $env:DOCUMIND_KEY" }

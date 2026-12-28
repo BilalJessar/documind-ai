@@ -17,6 +17,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 
     public DbSet<Developer> Developers => Set<Developer>();
     public DbSet<DeveloperKey> DeveloperKeys => Set<DeveloperKey>();
+    public DbSet<BrowserSession> BrowserSessions => Set<BrowserSession>();
     public DbSet<DailyUsage> DailyUsages => Set<DailyUsage>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
@@ -45,6 +46,16 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             key.Property(k => k.TokenHash).HasMaxLength(64);
             key.HasIndex(k => k.TokenHash).IsUnique();
             key.HasOne<Developer>().WithMany().HasForeignKey(k => k.DeveloperId);
+        });
+        modelBuilder.Entity<BrowserSession>(session =>
+        {
+            session.ToTable("browser_sessions");
+            session.HasKey(s => s.IdHash);
+            session.Property(s => s.IdHash).HasMaxLength(64);
+            session.Property(s => s.CredentialHash).HasMaxLength(64);
+            session.Property(s => s.Role).HasMaxLength(16);
+            session.HasIndex(s => s.ExpiresAtUtc);
+            session.HasOne<Developer>().WithMany().HasForeignKey(s => s.DeveloperId);
         });
         modelBuilder.Entity<DailyUsage>(usage =>
         {

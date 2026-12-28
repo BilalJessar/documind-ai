@@ -63,8 +63,15 @@ while True:
         keep[key] = schemas[key]
 path.write_text(json.dumps(spec))
 PY
-install -m 0644 swagger-login.html "$work/index.html"
-install -m 0644 swagger-login.css swagger-login.js "$work/"
+if docker exec "$sandbox" test -f /app/wwwroot/swagger/swagger-login.js; then
+  fetch index.html
+  fetch swagger-login.css
+  fetch swagger-login.js
+else
+  # Older releases used the host's standalone bearer login.
+  install -m 0644 swagger-login.html "$work/index.html"
+  install -m 0644 swagger-login.css swagger-login.js "$work/"
+fi
 chmod 0755 "$work"
 ln -s "$work" "$work.next"
 mv -Tf "$work.next" "$root/swagger"

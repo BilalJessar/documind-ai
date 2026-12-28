@@ -5,6 +5,7 @@ using System.Text.Json;
 using DocuMind.Application.Abstractions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using static DocuMind.IntegrationTests.ApiTestHelpers;
 
 namespace DocuMind.IntegrationTests;
@@ -76,6 +77,80 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
         Assert.Equal(HttpStatusCode.OK, (await local.GetAsync(Docs)).StatusCode);
         local.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", admin);
         Assert.Equal(HttpStatusCode.Unauthorized, (await local.GetAsync(Docs)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Browser_sessions_survive_reload_and_end_on_logout_rotation_or_revocation()
+    {
+        using var owner = await Owner("browser");
+        var key = await Create(owner, Keys, "swagger");
+        using var browser = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), HandleCookies = false
+        });
+        const string ownerPath = "/api/v1/session/owner";
+        const string appPath = "/api/v1/session/application";
+        var token = owner.DefaultRequestHeaders.Authorization!.Parameter!;
+        var appKey = key.GetProperty("apiKey").GetString()!;
+        async Task<HttpResponseMessage> Send(string path, string? role, HttpMethod method,
+            string? cookie = null, string? bearer = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (cookie != null) request.Headers.Add("Cookie", cookie);
+            if (role != null) request.Headers.Add("X-DocuMind-Session", role);
+            if (bearer != null) request.Headers.Authorization = new("Bearer", bearer);
+            return await browser.SendAsync(request);
+        }
+        async Task<string> Login(string path, string role, string credential)
+        {
+            using var result = await Send(path, role, HttpMethod.Post, bearer: credential);
+            Assert.Equal(HttpStatusCode.NoContent, result.StatusCode);
+            var header = Assert.Single(result.Headers.GetValues("Set-Cookie"));
+            Assert.StartsWith("__Host-dm_" + role + "=", header);
+            foreach (var value in new[] { "httponly", "secure", "samesite=strict", "max-age=", "path=/" })
+                Assert.Contains(value, header.ToLowerInvariant());
+            Assert.DoesNotContain(credential, header);
+            return header.Split(';')[0];
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(ownerPath, "owner", HttpMethod.Post, bearer: appKey)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(appPath, "application", HttpMethod.Post, bearer: token)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(ownerPath, "owner", HttpMethod.Post, bearer: admin)).StatusCode);
+        var ownerCookie = await Login(ownerPath, "owner", token);
+        var appCookie = await Login(appPath, "application", appKey);
+        var both = ownerCookie + "; " + appCookie;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Keys, null, HttpMethod.Get, both)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(ownerPath, null, HttpMethod.Delete, both)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(Keys, "application", HttpMethod.Get, both)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Keys, "owner", HttpMethod.Get, both, "invalid")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(ownerPath, "owner", HttpMethod.Post, both)).StatusCode);
+        for (var reload = 0; reload < 2; reload++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Send(Keys, "owner", HttpMethod.Get, both)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Send(Docs, "application", HttpMethod.Get, both)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(ownerPath, "owner", HttpMethod.Delete, both)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Keys, "owner", HttpMethod.Get, both)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(appPath, "application", HttpMethod.Get, both)).StatusCode);
+        (await owner.DeleteAsync(Keys + "/" + key.GetProperty("id").GetGuid())).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Docs, "application", HttpMethod.Get, both)).StatusCode);
+
+        var fresh = await Login(ownerPath, "owner", token);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DocuMind.Infrastructure.Persistence.ApplicationDbContext>();
+        var session = await db.BrowserSessions.FindAsync(DocuMind.API.DeveloperAccess.Hash(fresh.Split('=')[1]));
+        Assert.NotNull(session);
+        session.ExpiresAtUtc = DateTime.UtcNow.AddDays(1);
+        await db.SaveChangesAsync();
+        using var renewed = await Send(ownerPath, "owner", HttpMethod.Get, fresh);
+        Assert.Equal(HttpStatusCode.NoContent, renewed.StatusCode);
+        Assert.Contains("max-age=", renewed.Headers.GetValues("Set-Cookie").Single());
+        await db.Entry(session).ReloadAsync();
+        Assert.True(session.ExpiresAtUtc > DateTime.UtcNow.AddDays(360));
+        var hash = DocuMind.API.DeveloperAccess.Hash(token);
+        var developer = db.Developers.Single(d => d.OwnerTokenHash == hash);
+        db.Entry(developer).Property(d => d.OwnerTokenHash).CurrentValue = new string('f', 64);
+        await db.SaveChangesAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Send(Keys, "owner", HttpMethod.Get, fresh)).StatusCode);
     }
 
     [Fact]

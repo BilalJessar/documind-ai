@@ -24,6 +24,42 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DocuMind.Domain.Entities.BrowserSession", b =>
+                {
+                    b.Property<string>("IdHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("id_hash");
+
+                    b.Property<string>("CredentialHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("credential_hash");
+
+                    b.Property<Guid>("DeveloperId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("developer_id");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("role");
+
+                    b.HasKey("IdHash");
+
+                    b.HasIndex("DeveloperId");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.ToTable("browser_sessions", (string)null);
+                });
+
             modelBuilder.Entity("DocuMind.Domain.Entities.ChatMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -291,6 +327,15 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("document_chunks", (string)null);
+                });
+
+            modelBuilder.Entity("DocuMind.Domain.Entities.BrowserSession", b =>
+                {
+                    b.HasOne("DocuMind.Domain.Entities.Developer", null)
+                        .WithMany()
+                        .HasForeignKey("DeveloperId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DocuMind.Domain.Entities.ChatMessage", b =>

@@ -1,17 +1,21 @@
 "use strict";
 
 const byId = id => document.getElementById(id);
-let ownerToken = "";
+const session = browserSession("owner");
 let busy = false;
 
 async function api(path, method = "GET", body) {
   const response = await fetch("/api/v1/" + path, {
     method, cache: "no-store", redirect: "error",
-    headers: { Authorization: "Bearer " + ownerToken, "Content-Type": "application/json" },
+    headers: { ...session.headers, "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
-  if (response.status === 401 || response.status === 403)
-    throw new Error("Check the owner token. Application keys cannot open this workspace.");
+  if (response.status === 401 || response.status === 403) {
+    dismiss();
+    byId("workspace").hidden = byId("logout").hidden = true;
+    byId("login").hidden = false;
+    throw new Error("Your session ended. Enter your current owner token.");
+  }
   if (!response.ok) throw new Error("Request failed (" + response.status + "). Refresh and try again.");
   return response.status === 204 ? null : response.json();
 }
@@ -74,13 +78,19 @@ async function refresh() {
   }
 }
 
-action("login", "submit", async () => {
-  ownerToken = byId("owner").value.trim();
-  byId("owner").value = "";
-  try { await refresh(); }
-  catch (error) { ownerToken = ""; throw error; }
+async function openWorkspace() {
   byId("login").hidden = true;
-  byId("workspace").hidden = byId("logout").hidden = false;
+  byId("logout").hidden = false;
+  await refresh();
+  byId("workspace").hidden = false;
+}
+
+action("login", "submit", async () => {
+  const token = byId("owner").value.trim();
+  byId("owner").value = "";
+  if (!await session.login(token))
+    throw new Error("Check the owner token. Application keys cannot open this workspace.");
+  await openWorkspace();
 });
 
 action("create", "submit", async () => {
@@ -112,9 +122,16 @@ action("copy", "click", async () => {
 });
 action("dismiss", "click", dismiss);
 action("refresh", "click", refresh);
-action("logout", "click", () => {
-  ownerToken = "";
+action("logout", "click", async () => {
   dismiss();
-  location.reload();
+  await session.logout();
+});
+session.restore().then(active => {
+  if (active) return openWorkspace();
+  byId("login").hidden = false;
+}).catch(error => {
+  byId("error").textContent = error.message;
+  byId("error").hidden = false;
+  byId("login").hidden = false;
 });
 byId("sample").textContent = 'curl -H "Authorization: Bearer $DOCUMIND_KEY" \\\n  ' + location.origin + '/api/v1/documents';

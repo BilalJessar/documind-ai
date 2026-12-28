@@ -35,10 +35,25 @@ public sealed class WorkspaceAuthentication(
                 ? AuthenticateResult.Fail("Developer access is disabled.")
                 : Ticket(DeveloperAccess.Application);
 
+        if (!Request.Headers.ContainsKey("Authorization"))
+        {
+            var session = await BrowserSessions.FindAsync(Request, db);
+            if (session == null) return AuthenticateResult.NoResult();
+            // Rotation and revocation invalidate all related browser sessions immediately.
+            var valid = session.Role == DeveloperAccess.Owner
+                ? await db.Developers.AnyAsync(d => d.Id == session.DeveloperId &&
+                    d.OwnerTokenHash == session.CredentialHash, Context.RequestAborted)
+                : await db.DeveloperKeys.AnyAsync(k => k.DeveloperId == session.DeveloperId &&
+                    k.TokenHash == session.CredentialHash && k.RevokedAtUtc == null, Context.RequestAborted);
+            if (!valid) return AuthenticateResult.Fail("Credential no longer valid.");
+            db.BindTenant(session.DeveloperId);
+            return Ticket(session.Role);
+        }
+
         if (!AuthenticationHeaderValue.TryParse(Request.Headers.Authorization, out var header) ||
             !header.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) ||
             header.Parameter is not { Length: > 0 and <= 256 } token)
-            return AuthenticateResult.NoResult();
+            return AuthenticateResult.Fail("Invalid authorization header.");
 
         var hash = DeveloperAccess.Hash(token);
         if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(hash),

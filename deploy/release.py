@@ -161,7 +161,7 @@ def switch(before, after, target):
     PENDING.unlink()
 
 
-def deploy(mode):
+def deploy(mode, reviewed_migrations=None):
     if PENDING.exists():
         recover()
         raise RuntimeError("Recovered interrupted deployment. Review before retrying.")
@@ -181,7 +181,11 @@ def deploy(mode):
         if not approved(target):
             print("Waiting for CI and CD", target)
             return
-        require(migrations(active) == migrations(target), "Database migrations changed. Review schema compatibility.")
+        if migrations(active) != migrations(target):
+            # Only a manual, revision-specific review can authorize a schema change.
+            # The unattended service passes no review and keeps the default hold.
+            require(reviewed_migrations == f"{active}..{target}",
+                    "Database migrations changed. Review schema compatibility.")
         after = candidate(before, target)
         require(head() == target, "Superseded during preflight")
         if mode == "check":
@@ -202,9 +206,11 @@ if __name__ == "__main__":
     import fcntl
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["check", "deploy", "rollback"])
-    mode = parser.parse_args().mode
+    parser.add_argument("--reviewed-migrations", metavar="OLD_SHA..NEW_SHA",
+                        help="Exact revision pair reviewed for forward and rollback compatibility")
+    args = parser.parse_args()
     os.chdir("/opt/documind")
     os.umask(0o077)
     with open("release.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        deploy(mode)
+        deploy(args.mode, args.reviewed_migrations)

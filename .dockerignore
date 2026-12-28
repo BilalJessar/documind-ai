@@ -8,6 +8,8 @@
 !src/DocuMind.API/appsettings.json
 !src/DocuMind.API/wwwroot/developer/
 !src/DocuMind.API/wwwroot/developer/*
+!src/DocuMind.API/wwwroot/swagger/
+!src/DocuMind.API/wwwroot/swagger/*
 **/bin/
 **/obj/
 **/.local/

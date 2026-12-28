@@ -14,6 +14,6 @@ body { margin:0; color:#172c31; background:#f4f7f7; font:16px/1.5 system-ui,sans
 #login .hint,#login a { font-size:14px }
 #login a { color:#106558; font-weight:600 }
 #login .hint { margin:16px 0 }
-#login #error { color:#ad3029; font-size:14px; margin:0 0 14px }
+#error { color:#ad3029; font-size:14px; margin:20px auto; text-align:center }
 #logout { width:auto; margin-left:auto; padding:6px 12px; font-size:14px }
 #swagger-ui { background:white }

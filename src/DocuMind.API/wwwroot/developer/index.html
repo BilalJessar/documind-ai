@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Developer workspace · DocuMind AI</title>
   <link rel="stylesheet" href="workspace.css">
+  <script src="session.js" defer></script>
   <script src="workspace.js" defer></script>
 </head>
 <body>
@@ -17,14 +18,14 @@
   <button id="logout" class="quiet" hidden>Sign out</button>
 </div></header>
 <main>
-  <form id="login" class="panel">
+  <form id="login" class="panel" hidden>
     <small>Developer workspace</small>
     <h1>Manage API access</h1>
     <p>Enter the owner token issued by your DocuMind administrator to manage keys and check daily usage.</p>
     <label for="owner">Owner token</label>
     <input id="owner" type="password" autocomplete="off" required placeholder="dm_owner_…" spellcheck="false">
     <button>Open workspace &rarr;</button>
-    <p class="note">Your token stays in memory until you sign out or reload.</p>
+    <p class="note">This browser remembers your workspace. Sign out on shared devices.</p>
   </form>
   <p role="alert" id="error" hidden></p>
   <div id="workspace" hidden>

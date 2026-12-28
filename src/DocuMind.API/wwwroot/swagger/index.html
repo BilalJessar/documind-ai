@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/swagger/swagger-ui.css">
   <link rel="stylesheet" href="/swagger/swagger-login.css">
   <script defer src="/swagger/swagger-ui-bundle.js"></script>
+  <script defer src="/developer/session.js"></script>
   <script defer src="/swagger/swagger-login.js"></script>
 </head>
 <body>
@@ -21,15 +22,15 @@
     <button id="logout" hidden>Sign out</button>
   </header>
   <main>
-    <form id="login" autocomplete="off">
-      <strong>PRODUCTION · API V1</strong>
+    <p id="error" role="alert" hidden></p>
+    <form id="login" autocomplete="off" hidden>
+      <strong>DOCUMIND · API V1</strong>
       <h1>Open Swagger UI</h1>
-      <p>Use your application key to explore the API and send requests to your live workspace.</p>
+      <p>Use your application key to explore the API and send requests to your workspace.</p>
       <label for="key">API key</label>
       <input id="key" type="password" placeholder="dm_key_…" required autocomplete="off" spellcheck="false" maxlength="100">
-      <p id="error" role="alert" hidden></p>
       <button id="open" type="submit" disabled>Open Swagger UI →</button>
-      <p class="hint">Each sign-in uses one request. Your key stays in this tab until you reload or sign out.</p>
+      <p class="hint">This browser remembers your session. Sign out on shared devices.</p>
       <a href="/developer">Manage keys in the developer dashboard</a>
     </form>
     <div id="swagger-ui"></div>
