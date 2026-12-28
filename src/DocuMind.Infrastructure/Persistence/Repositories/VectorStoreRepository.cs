@@ -20,7 +20,8 @@ public sealed class VectorStoreRepository(ApplicationDbContext db, AiOptions opt
     {
         // A generic summary question need not resemble the document text. Sample positions
         // from first to last using the (document_id, chunk_index) index. Keep the actual scores.
-        // Limit each excerpt so five samples leave room for generation on the local CPU model.
+        // Limit only summary prompts to 900 source characters on the CPU model.
+        // Keep the first and last samples even if the document has many pages.
         var query = QueryVector(vector);
         return await db.Database.SqlQuery<CitationDto>($"""
             WITH selected AS (
@@ -29,7 +30,7 @@ public sealed class VectorStoreRepository(ApplicationDbContext db, AiOptions opt
                 WHERE tenant_id = {db.TenantId} AND id = {documentId} AND status = 'Completed'
             )
             SELECT d.id AS "DocumentId", d.file_name AS "FileName", c.page_number AS "PageNumber",
-                   left(c.content, 600) AS "Snippet", 1.0 - (c.embedding <=> {query}) AS "SimilarityScore"
+                   left(c.content, 180) AS "Snippet", 1.0 - (c.embedding <=> {query}) AS "SimilarityScore"
             FROM selected d
             CROSS JOIN LATERAL generate_series(0, d.sample_count - 1) AS s(i)
             JOIN document_chunks c ON c.document_id = d.id

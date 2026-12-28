@@ -331,7 +331,7 @@ To test both sources using the simulated server, run `dotnet test tests/DocuMind
 | `/api/chat/stream` | SSE `token` events with `text` and `answerSource`, then a final `[CITATIONS]` event containing a JSON array. |
 | `/api/chat/diagram` | When enabled, downloads an SVG of the cited process steps. Returns 404 when disabled and 422 when no evidence is found. |
 
-For a brief overview, select one completed document with `documentId`. When ordinary retrieval finds no matches, the API compares the question's meaning to summary, general conversation and detail concepts. If it identifies a summary request and only one file is in scope, it samples up to five excerpts across the file. This can miss details. Ask a specific follow-up for individual clauses or facts.
+For a brief overview, select one completed document with `documentId`. When ordinary retrieval finds no matches, the API compares the question's meaning to summary, general conversation and detail concepts. If it identifies a summary request and only one file is in scope, it samples up to five excerpts of 180 characters each across the file. This limits processing time on CPU hosts and can miss details. Ask a specific follow-up for individual clauses or facts. Detail questions still use the full matching chunks.
 
 Factual questions use a cosine distance threshold strictly below 0.45 by default. Search returns up to five matches and breaks distance ties using lexical relevance. The model identifies sources by number. The application resolves those numbers to stored metadata and omits lines with unknown source numbers. Review the excerpts to verify the meaning of each claim.
 

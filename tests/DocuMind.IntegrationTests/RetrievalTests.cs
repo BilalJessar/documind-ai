@@ -34,13 +34,15 @@ public class RetrievalTests(PostgresFixture fixture)
         for (var i = 0; i < 6; i++)
             db.DocumentChunks.Add(new(a.Id, i, i + 1, "Payment clause", 2, Vector(1, 0.1f * (i + 1))));
         db.DocumentChunks.Add(new(a.Id, 6, 7, "Unrelated", 1, Vector(0, 1)));
-        db.DocumentChunks.Add(new(b.Id, 0, 2, "Other policy", 2, Vector(1, 0)));
+        var longClause = string.Concat(Enumerable.Repeat("Other policy ", 50));
+        db.DocumentChunks.Add(new(b.Id, 0, 2, longClause, 100, Vector(1, 0)));
         db.DocumentChunks.Add(new(pending.Id, 0, 1, "Payment clause", 2, Vector(1, 0)));
         await db.SaveChangesAsync();
 
         var all = await store.SearchAsync(Vector(1, 0), "Payment", null, default);
         Assert.Equal(5, all.Count);
         Assert.Equal(b.Id, all[0].DocumentId);
+        Assert.Equal(longClause, all[0].Snippet);
         Assert.Equal(1d, all[0].SimilarityScore, 5);
         var scoped = await store.SearchAsync(Vector(1, 0), "Payment", a.Id, default);
         Assert.Equal(new[] { 1, 2, 3, 4, 5 }, scoped.Select(c => c.PageNumber));
@@ -50,7 +52,8 @@ public class RetrievalTests(PostgresFixture fixture)
         var overview = await store.GetOverviewAsync(Vector(-1, 0), a.Id, default);
         Assert.Equal(new[] { 1, 3, 4, 6, 7 }, overview.Select(c => c.PageNumber));
         Assert.All(overview, c => Assert.Equal(a.Id, c.DocumentId));
-        Assert.Single(await store.GetOverviewAsync(Vector(0, 1), b.Id, default));
+        var sample = Assert.Single(await store.GetOverviewAsync(Vector(0, 1), b.Id, default));
+        Assert.Equal(longClause[..180], sample.Snippet);
         Assert.Empty(await store.GetOverviewAsync(Vector(1, 0), pending.Id, default));
         Assert.Empty(await store.GetOverviewAsync(Vector(1, 0), Guid.NewGuid(), default));
         db.Documents.RemoveRange(a, b, pending);

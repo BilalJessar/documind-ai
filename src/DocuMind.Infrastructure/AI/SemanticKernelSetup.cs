@@ -18,8 +18,13 @@ public static class SemanticKernelSetup
         services.AddSingleton(options);
 
         var endpoint = new Uri(options.OllamaEndpoint, "/v1");
-        var local = new OpenAIClient(new ApiKeyCredential("ollama"),
-            new OpenAIClientOptions { Endpoint = endpoint });
+        // On a CPU-only host, replaying a slow prompt can exhaust the proxy's 240s window.
+        var local = new OpenAIClient(new ApiKeyCredential("ollama"), new OpenAIClientOptions
+        {
+            Endpoint = endpoint,
+            RetryPolicy = new ClientRetryPolicy(0),
+            NetworkTimeout = TimeSpan.FromMinutes(3)
+        });
         var cloud = options.Mode != "Ollama";
         var chat = cloud
             ? new OpenAIClient(new ApiKeyCredential(options.ApiKey!),
