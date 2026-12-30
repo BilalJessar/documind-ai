@@ -397,3 +397,7 @@ Defaults are in [appsettings.json](src/DocuMind.API/appsettings.json). Override 
 | `AIProvider__CloudEndpoint` | Defaults to the [Gemini OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai). Set the provider's HTTPS base URL for other providers. |
 | `AIProvider__CloudChatModel`, `AIProvider__ApiKey` | Both required for external chat. Choose a model covered by your provider's free quota. Keep the key outside source control. There is no automatic failover or spending limit. |
 | `AIProvider__EnableDiagrams` | Defaults to false. Setting it to true allows explicit diagram requests to send generated step labels to [Kroki](https://kroki.io/) for SVG rendering. Labels may contain confidential text. |
+
+## License
+
+This project is not open source. All rights reserved. See [LICENSE](LICENSE) for details.
