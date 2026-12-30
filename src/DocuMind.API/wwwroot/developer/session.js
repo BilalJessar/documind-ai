@@ -16,6 +16,7 @@ function browserSession(role) {
       headers: token ? { ...headers, Authorization: "Bearer " + token } : headers
     });
     if (response.status === 401 || response.status === 403) return false;
+    if (response.status === 429) throw Error("Too many requests. Please wait before trying again.");
     if (!response.ok) throw Error("Session request failed. Please try again.");
     return true;
   }
