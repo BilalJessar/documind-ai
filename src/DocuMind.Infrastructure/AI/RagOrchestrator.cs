@@ -193,7 +193,12 @@ public sealed class RagOrchestrator(IEmbeddingGenerator embeddings, IVectorStore
     // A model may split the source marker across tokens. Release text only after a valid marker.
     private sealed class CitedLines(IReadOnlyList<CitationDto> hits, List<CitationDto> used)
     {
+        // Only a leading list label may precede the bracketed source. Never use
+        // the list number itself or a reference found later in a claim.
+        private static readonly Regex SourcePrefix = new(
+            @"\A(?:(?<label>[-+*•–—]|[0-9]{1,9}[.)]|\([0-9]{1,9}\))\s*)?\[(?<source>[1-9])\]\z");
         private readonly StringBuilder _prefix = new();
+        private string? _label;
         private CitationDto? _source;
         private bool _skip;
         private bool _hasText;
@@ -203,26 +208,30 @@ public sealed class RagOrchestrator(IEmbeddingGenerator embeddings, IVectorStore
             var output = new StringBuilder();
             foreach (var ch in delta)
             {
-                if (ch == '\n')
+                if (ch is '\n' or '\r' or '\u0085' or '\u2028' or '\u2029')
                 {
                     if (_hasText)
                         output.Append($" [Source: {_source!.FileName}, Page {_source.PageNumber}]");
                     _prefix.Clear();
+                    _label = null;
                     _source = null;
                     _skip = _hasText = false;
                     continue;
                 }
-                if (_skip || ch == '\r') continue;
+                if (_skip) continue;
                 if (_source is null)
                 {
                     if (_prefix.Length == 0 && char.IsWhiteSpace(ch)) continue;
+                    // Bound the buffer even if the model never closes a marker.
+                    if (_prefix.Length >= 64) { _skip = true; continue; }
                     _prefix.Append(ch);
-                    if (_prefix.Length < 3) continue;
-                    var index = _prefix[1] - '1';
-                    if (_prefix[0] != '[' || ch != ']' || index < 0 || index >= hits.Count)
-                        _skip = true;
-                    else
-                        _source = hits[index];
+                    if (ch != ']') continue;
+                    var match = SourcePrefix.Match(_prefix.ToString());
+                    if (!match.Success) { _skip = true; continue; }
+                    var index = match.Groups["source"].ValueSpan[0] - '1';
+                    if (index >= hits.Count) { _skip = true; continue; }
+                    _source = hits[index];
+                    _label = match.Groups["label"].Value;
                     continue;
                 }
                 if (ch == '[') { _skip = true; continue; }
@@ -230,6 +239,7 @@ public sealed class RagOrchestrator(IEmbeddingGenerator embeddings, IVectorStore
                 {
                     if (char.IsWhiteSpace(ch)) continue;
                     if (used.Count > 0) output.Append('\n');
+                    if (!string.IsNullOrEmpty(_label)) output.Append(_label).Append(' ');
                     if (!used.Contains(_source)) used.Add(_source);
                     _hasText = true;
                 }
