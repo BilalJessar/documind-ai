@@ -111,6 +111,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
 
         var error = document.ErrorMessage;
         var processed = document.ProcessedAtUtc;
+        var retries = document.RecoveryRetries;
         document.Requeue();
         try
         {
@@ -129,6 +130,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
             await db.Documents.Where(d => d.Id == id && d.Status == DocumentStatus.Pending)
                 .ExecuteUpdateAsync(update => update
                     .SetProperty(d => d.Status, DocumentStatus.Failed)
+                    .SetProperty(d => d.RecoveryRetries, retries)
                     .SetProperty(d => d.ProcessedAtUtc, processed)
                     .SetProperty(d => d.ErrorMessage, error), CancellationToken.None);
             throw;
