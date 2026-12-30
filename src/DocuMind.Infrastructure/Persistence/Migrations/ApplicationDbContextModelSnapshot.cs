@@ -329,6 +329,31 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
                     b.ToTable("document_chunks", (string)null);
                 });
 
+            modelBuilder.Entity("DocuMind.Domain.Entities.DocumentSummary", b =>
+                {
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("Content")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<DateTime?>("NextAttemptUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_utc");
+
+                    b.HasKey("DocumentId");
+
+                    b.HasIndex("NextAttemptUtc");
+
+                    b.ToTable("document_summaries", (string)null);
+                });
+
             modelBuilder.Entity("DocuMind.Domain.Entities.SignupCount", b =>
                 {
                     b.Property<DateOnly>("Day")
@@ -398,6 +423,15 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
                     b.HasOne("DocuMind.Domain.Entities.Document", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DocuMind.Domain.Entities.DocumentSummary", b =>
+                {
+                    b.HasOne("DocuMind.Domain.Entities.Document", null)
+                        .WithOne()
+                        .HasForeignKey("DocuMind.Domain.Entities.DocumentSummary", "DocumentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

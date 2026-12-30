@@ -1,5 +1,6 @@
 using DocuMind.Application.Abstractions;
 using DocuMind.Application.Documents;
+using DocuMind.Infrastructure.AI;
 using DocuMind.Infrastructure.DocumentProcessing;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,7 @@ public static class DependencyInjection
         where TGenerator : class, IEmbeddingGenerator
     {
         services.AddSingleton(new DocumentStorage(storageRoot));
+        services.AddSingleton<InferenceActivity>();
         services.AddSingleton<IIngestionQueue, IngestionQueue>();
         services.AddScoped<IDocumentService, DocumentService>();
         services.AddSingleton<ITextExtractor, PdfPigTextExtractor>();

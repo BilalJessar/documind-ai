@@ -1,11 +1,51 @@
 using System.Net;
 using System.Text;
 using DocuMind.Infrastructure.AI;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace DocuMind.UnitTests;
 
 public class AiTests
 {
+    [Theory]
+    [InlineData("Ollama", false, true)]
+    [InlineData("OpenAICompatible", false, false)]
+    [InlineData("GeminiFreeTier", false, false)]
+    [InlineData("OpenAICompatible", true, true)]
+    public void Background_summaries_require_separate_consent_for_cloud_providers(
+        string mode, bool optIn, bool expected)
+    {
+        var services = new ServiceCollection().AddDocumentAI(new AiOptions
+        {
+            Mode = mode, CloudChatModel = "test", ApiKey = "test", EnableCloudSummaries = optIn
+        }, Path.GetTempPath());
+
+        Assert.Equal(expected, services.Any(s => s.ImplementationType == typeof(SummaryWorker)));
+    }
+
+    [Fact]
+    public async Task Summary_waits_for_all_foreground_requests_and_can_be_cancelled()
+    {
+        var activity = new InferenceActivity();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        Task pending;
+        using (activity.BeginForeground())
+        {
+            using (activity.BeginForeground())
+                pending = activity.WaitForIdleAsync(timeout.Token);
+            // Allow the quiet period for the inner request to pass.
+            await Task.Delay(TimeSpan.FromSeconds(3), timeout.Token);
+            Assert.False(pending.IsCompleted);
+
+            using var shutdown = new CancellationTokenSource();
+            var waiting = activity.WaitForIdleAsync(shutdown.Token);
+            Assert.False(waiting.IsCompleted);
+            shutdown.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        }
+        await pending;
+    }
+
     [Fact]
     public void Cloud_mode_requires_explicit_configuration()
     {

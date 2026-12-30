@@ -21,6 +21,7 @@ public static class RuntimeServices
             config.AsyncTimeout = 1500;
             return ConnectionMultiplexer.Connect(config);
         });
+        services.AddScoped<DocumentSummaries>();
         services.AddScoped<RagOrchestrator>();
         services.AddScoped<IRagService, CachedRagService>();
         services.AddHttpClient("ollama-health", (provider, client) =>

@@ -45,9 +45,12 @@ public sealed class CachedRagService(RagOrchestrator rag, IConnectionMultiplexer
             return await GenerateAsync(question, documentId, ids, cancellationToken);
 
         var normalized = string.Join(' ', question.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // A provisional overview must not mask a newly published summary for the cache TTL.
+        var summaryReady = ids.Length == 1 && await db.DocumentSummaries
+            .AnyAsync(s => s.DocumentId == ids[0] && s.Content != null, cancellationToken);
         var input = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            db.TenantId, documentId, ids, normalized, options.Mode, options.ChatModel, options.CloudChatModel,
+            db.TenantId, documentId, ids, normalized, summaryReady, options.Mode, options.ChatModel, options.CloudChatModel,
             options.EmbeddingModel, options.MaxDistance, options.TopK
         });
         var key = "documind:chat:v4:" + Convert.ToHexString(SHA256.HashData(input));

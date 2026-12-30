@@ -3,8 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DocuMind.Application.Abstractions;
+using DocuMind.Domain.Entities;
+using DocuMind.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static DocuMind.IntegrationTests.ApiTestHelpers;
 
@@ -23,13 +26,16 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
     public async Task InitializeAsync()
     {
         await model.StartAsync();
-        factory = fixture.CreateApi(model.Endpoint).WithWebHostBuilder(host =>
+        factory = CreateFactory();
+    }
+
+    private WebApplicationFactory<Program> CreateFactory() =>
+        fixture.CreateApi(model.Endpoint).WithWebHostBuilder(host =>
         {
             host.UseSetting("DeveloperAccess:Enabled", "true");
             host.UseSetting("DeveloperAccess:AdminToken", admin);
             host.UseSetting("DeveloperAccess:DailyLimit", dailyLimit);
         });
-    }
 
     public async Task DisposeAsync()
     {
@@ -61,6 +67,63 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
 
     private async Task<HttpClient> Application(HttpClient owner) =>
         Client((await Create(owner, Keys, "sample")).GetProperty("apiKey").GetString()!);
+
+    [Fact]
+    public async Task Legacy_summary_is_requested_once_in_its_workspace_and_survives_restart()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var owner = await Owner("Existing workspace");
+        using var app = await Application(owner);
+        using var otherOwner = await Owner("Other workspace");
+        using var stranger = await Application(otherOwner);
+        var tenant = (await owner.GetFromJsonAsync<JsonElement>("/api/v1/usage")).GetProperty("id").GetGuid();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.BindTenant(tenant);
+        var doc = new Document("old.txt", "text/plain", 12, new string('d', 64)) { TenantId = tenant };
+        doc.MarkAsProcessing();
+        doc.MarkAsCompleted(1);
+        db.Documents.Add(doc);
+        db.DocumentChunks.Add(new DocumentChunk(doc.Id, 0, 4, "Legacy terms", 2,
+            Enumerable.Repeat(1f, DocumentChunk.Dimensions).ToArray()));
+        await db.SaveChangesAsync();
+        var calls = 0;
+        model.SummaryReply = (_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult("""{"Subject":{"Source":1,"Text":"Saved overview"},"Detail":{"Source":0,"Text":""}}""");
+        };
+        model.DocumentReply = _ => ["""{"Subject":{"Source":1,"Text":"Preview"},"Detail":{"Source":0,"Text":""}}"""];
+        async Task<ChatResponseDto> Overview(HttpClient client, string question)
+        {
+            using var response = await client.PostAsJsonAsync("/api/v1/chat/ask",
+                new { question, documentId = doc.Id }, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<ChatResponseDto>())!;
+        }
+        const string question = "Summarize this document";
+        Assert.Empty((await Overview(stranger, question)).Citations);
+        Assert.False(await db.DocumentSummaries.AnyAsync());
+        await Task.WhenAll(Overview(app, question), Overview(app, question));
+        while (!await db.DocumentSummaries.AnyAsync(s => s.Content != null, timeout.Token))
+            await Task.Delay(50, timeout.Token);
+        Assert.Equal(1, await db.DocumentSummaries.CountAsync());
+        Assert.Equal(1, calls);
+
+        // Reopen the same database through a new API host and a different cache key.
+        var credential = app.DefaultRequestHeaders.Authorization;
+        await factory.DisposeAsync();
+        factory = CreateFactory();
+        using var reconnected = Client(credential!.Parameter!);
+        var result = await Overview(reconnected, "what is this pdf about?");
+        Assert.Equal("Saved overview [Source: old.txt, Page 4]", result.Answer);
+        Assert.Equal(doc.Id, Assert.Single(result.Citations).DocumentId);
+        using var foreign = Client(stranger.DefaultRequestHeaders.Authorization!.Parameter!);
+        Assert.Empty((await Overview(foreign, "what is this pdf about?")).Citations);
+        Assert.Equal(1, calls);
+        using var deleted = await reconnected.DeleteAsync($"{Docs}/{doc.Id}");
+        deleted.EnsureSuccessStatusCode();
+    }
 
     [Fact]
     public async Task Dashboard_and_swagger_authorization_follow_the_access_mode()
