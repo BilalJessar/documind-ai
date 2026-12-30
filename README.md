@@ -91,7 +91,7 @@ The first request after eviction can take longer. `/api/chat/ask` waits for the 
 | Docker Ollama models | Compose volume `ollama-data`, separate from the Windows Ollama cache |
 | Redis answers | Temporary in-memory cache |
 
-Run `docker compose down` to stop and remove containers while retaining data. Keep the password, PostgreSQL volume and uploads together. Adding `-v` deletes the database and model volumes. Wait for uploads to finish before stopping the API because pending jobs use an in-memory queue.
+Run `docker compose down` to stop and remove containers while retaining data. Keep the password, PostgreSQL volume and uploads together. Adding `-v` deletes the database and model volumes. On restart the API resumes unfinished documents if the database and original uploads are still available.
 
 Ports bind to loopback. Override `DOCUMIND_API_PORT` (5080), `DOCUMIND_DB_PORT` (55432), `DOCUMIND_REDIS_PORT` (56379), `DOCUMIND_UPLOADS_DIR` or `DOCUMIND_CHAT_MODEL` in `.env` if needed. The Ollama container is accessible only on the Compose network. When using a separate Compose project, give it a separate uploads folder and available ports.
 
@@ -299,7 +299,7 @@ Run `py scripts/local.py test-ocr` against the local Docker demo with developer 
 
 In Swagger, select **POST /api/v1/documents/{id}/reprocess** and enter the failed document ID. The same application key that can read the document can retry it. Poll the returned location until processing ends. The original file, document ID and creation time are preserved. Pending, processing and completed documents cannot be queued again. The unversioned alias also works.
 
-The queue is in memory. A process restart can leave queued or in-flight documents pending or processing. The API registers the worker with `SemanticKernelEmbeddings`. The storage directory defaults to `.local/uploads` under the API project and can be changed with `StorageRoot`.
+The queue is in memory. On startup the single API instance resets interrupted processing to pending and processes pending documents across workspaces, oldest first. The worker reads those IDs directly from PostgreSQL before consuming the live queue. Recovery runs once per startup. If recovery fails, the worker logs the error and continues with new uploads. Do not run multiple API instances against the same database with this recovery strategy. The storage directory defaults to `.local/uploads` under the API project and can be changed with `StorageRoot`.
 
 ## Run local chat
 

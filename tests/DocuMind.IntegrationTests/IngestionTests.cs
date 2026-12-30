@@ -85,5 +85,8 @@ public class IngestionTests(PostgresFixture fixture)
         Assert.Contains(indexes, sql => sql.Contains("USING hnsw") && sql.Contains("vector_cosine_ops"));
         db.Documents.Add(new Document("copy.txt", "text/plain", 9, document.FileHashSha256));
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        // Do not leave a pending upload for the next host in the shared database.
+        await db.Documents.Where(d => d.Id == document.Id).ExecuteDeleteAsync();
+        File.Delete(scope.ServiceProvider.GetRequiredService<DocumentStorage>().PathFor(document.Id));
     }
 }

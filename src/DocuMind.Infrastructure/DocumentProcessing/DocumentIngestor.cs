@@ -64,6 +64,11 @@ public sealed class DocumentIngestor(
             // A single EF Core transaction publishes the chunks and completed status together.
             await db.SaveChangesAsync(cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Leave the claim in Processing for startup recovery on a normal shutdown.
+            throw;
+        }
         catch (Exception ex)
         {
             // Discard staged chunks and any uncommitted state before recording the failure.
@@ -74,7 +79,6 @@ public sealed class DocumentIngestor(
             {
                 failed.MarkAsFailed(ex switch
                 {
-                    OperationCanceledException when cancellationToken.IsCancellationRequested => "Processing interrupted.",
                     TimeoutException => "OCR timed out. Try reprocessing the document.",
                     OcrException => "OCR could not read a page. Check the PDF and OCR configuration.",
                     System.ClientModel.ClientResultException or HttpRequestException or OperationCanceledException
