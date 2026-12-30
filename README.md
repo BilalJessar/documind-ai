@@ -268,6 +268,43 @@ The integration suite starts disposable PostgreSQL and Redis containers and a [l
 
 Two tests check performance without depending on CPU speed. A second API host must serve a cached answer without making any new embedding or chat requests. For streaming, the model pauses after its first response fragment until the client receives a token. Run `py scripts/local.py test` against a running stack to check a real model separately.
 
+## RAG evaluation
+
+The [40 questions and expected answers](evaluation/questions.json) cover [five fictional policies](evaluation/corpus.json). Each policy becomes a three-page TXT file with form feeds. Of 30 answerable questions, 15 search one selected document and 15 search the workspace. The other 10 include five missing policy details and five general knowledge questions. A null expected answer means the documents provide no evidence.
+
+Run from the repository root with Python 3.9+, the .NET 8 SDK and Docker Compose v2. On Windows, use `py` if needed. The first run builds the stack and downloads the two local models. Allow time for 40 sequential CPU requests.
+
+```sh
+python scripts/test_evaluate.py
+python scripts/evaluate.py --compare evaluation/baseline.jsonl
+python scripts/evaluate.py --stop
+```
+
+The script uses the separate `documind-eval` project. It binds the API, PostgreSQL, Redis and Ollama to loopback ports 15081, 15433, 16380 and 11435 respectively. It generates local credentials under the ignored `.local/eval/` directory. Keep that directory private. Each run creates a fresh workspace so earlier uploads and Redis answers cannot affect the score. The script prints the path to its JSONL results. Stopping preserves the evaluation data and models. Use `--running` only to repeat a run on an unchanged, running evaluation stack.
+
+### Measuring changes
+
+Local baseline measured on 2026-12-30 against application revision `54a816e` on an Intel Core i7-4700MQ using Docker Desktop (8 logical CPUs, 3.79 GiB). Both models were warm. Ollama used `llama3.2:1b-instruct-q4_K_M` (`22bc6b92eb01`) and `nomic-embed-text` (`0a109f422b47`). The API and search replay used TopK 5 and maximum distance 0.45. A damaged local image cache required repacking the same .NET runtime files into a fresh Docker layer. Timing reflects this local CPU run and will vary across hosts.
+
+| Metric | Baseline |
+| --- | ---: |
+| Retrieval hit@5 | 30/30 (100.0%) |
+| Citation accuracy | 12/30 (40.0%) |
+| Citation precision | 28/69 (40.6%) |
+| Unsupported fallback | 8/10 (80.0%) |
+| Request p50 | 15,226 ms |
+| Request p95 | 24,456 ms |
+
+The expected page appeared in all 30 searches, but 18 answers missed the strict citation check. Two unsupported questions received document citations. The model cited the hotel allowance for a train fare question and assigned responsibility for return shipping without evidence. Even a correctly labeled general response can invent details, as in the visitor parking fee example.
+
+Recalculate the [recorded baseline](evaluation/baseline.jsonl) without Docker using `python scripts/evaluate.py --report evaluation/baseline.jsonl`. For a new RAG revision, repeat the comparison command above on the same machine with the same fixtures, models and settings. Keep the original baseline and report both sets of numbers. Incomplete runs and mismatched question lists are rejected.
+
+- **Retrieval hit@5** counts answerable questions where the expected file and page appear among the first five results. The runner replays the application embedding and vector search after each HTTP request with the same tenant, question and document scope. This measures retrieval independently of the model's chosen citations.
+- **Citation accuracy** counts answerable questions with a document answer and at least one citation, all on the expected file and page. Extra unrelated pages fail this check.
+- **Citation precision** counts correct references among all returned citation entries across the 40 questions. Any reference for an unsupported question counts as incorrect.
+- **Unsupported fallback** counts unsupported questions returning `general_ai` with no citations. These checks measure source attribution. Review the raw answer against the expected answer to assess factual correctness.
+- **Latency** uses nearest-rank p50 and p95 across all 40 successful `POST /api/v1/chat/ask` requests, including response parsing. Upload, ingestion, the separate retrieval check and chat rate-limit pauses are excluded.
+
 ## Start the development database
 
 For manual startup without the helper, Compose runs PostgreSQL 16 with pgvector on loopback port 55432 and Redis on 56379. The first command creates an ignored local password file only if needed. Keep the password with the database volume.

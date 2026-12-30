@@ -10,6 +10,7 @@ coverage*/
 *.trx
 *.nupkg
 *.log
+__pycache__/
 
 # Local configuration and uploads
 .env

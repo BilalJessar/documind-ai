@@ -12,6 +12,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.UnitTests", "tests
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DocuMind.IntegrationTests", "tests\DocuMind.IntegrationTests\DocuMind.IntegrationTests.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B005}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RagEvaluation", "evaluation\RagEvaluation.csproj", "{DD0E2026-ABCD-43F4-B69F-00F02F31B006}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -42,5 +44,9 @@ Global
 		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{DD0E2026-ABCD-43F4-B69F-00F02F31B005}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B006}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B006}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B006}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DD0E2026-ABCD-43F4-B69F-00F02F31B006}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

@@ -1,0 +1,5 @@
+# Used only with the separate documind-eval Compose project.
+services:
+  ollama:
+    ports:
+      - "127.0.0.1:11435:11434"

@@ -1,0 +1,27 @@
+{
+  "invoices.txt": [
+    "Harbor invoice policy. Suppliers must submit invoices through the Harbor portal. The accounts team pays approved invoices within 45 days of receipt.",
+    "Harbor invoice disputes. The finance director reviews disputed invoices. Suppliers have 12 days to challenge an invoice rejection.",
+    "Harbor invoice records. Archive paid invoices for 7 years. The archive accepts PDF files only."
+  ],
+  "travel.txt": [
+    "Orchid business travel. Employees must book flights at least 14 days before departure. The travel desk books all international flights.",
+    "Orchid hotel expenses. The nightly hotel allowance is 160 euros. Breakfast is included in the hotel allowance.",
+    "Orchid mileage claims. Submit mileage claims by Friday. The reimbursement rate is 38 cents per kilometer."
+  ],
+  "returns.txt": [
+    "Juniper returns policy. Customers can return unopened goods within 21 days of delivery. The original receipt is required for returns.",
+    "Juniper refunds. Refunds go to the original payment card. Refunds are processed within 6 business days after inspection.",
+    "Juniper damaged shipments. Customers must report damage within 48 hours. Include two photographs of the damaged package."
+  ],
+  "library.txt": [
+    "Cedar library loans. Members may borrow up to 8 books at once. Books are due back after 28 days.",
+    "Cedar library study rooms. Each study room reservation lasts 90 minutes. Members book study rooms at the front desk.",
+    "Cedar library equipment. The library lends tablets for 3 days. A library card is required to borrow a tablet."
+  ],
+  "facilities.txt": [
+    "Willow office visitor policy. Visitors enter through the east gate. Visitor badges expire at 6 pm.",
+    "Willow office fire drills. Fire drills take place every quarter. Staff gather in the north courtyard during drills.",
+    "Willow office maintenance. Report broken equipment through the repair portal. Urgent repairs receive a response within 4 hours."
+  ]
+}
