@@ -286,18 +286,23 @@ The script uses the separate `documind-eval` project. It binds the API, PostgreS
 
 Local baseline measured on 2026-12-30 against application revision `54a816e` on an Intel Core i7-4700MQ using Docker Desktop (8 logical CPUs, 3.79 GiB). Both models were warm. Ollama used `llama3.2:1b-instruct-q4_K_M` (`22bc6b92eb01`) and `nomic-embed-text` (`0a109f422b47`). The API and search replay used TopK 5 and maximum distance 0.45. A damaged local image cache required repacking the same .NET runtime files into a fresh Docker layer. Timing reflects this local CPU run and will vary across hosts.
 
-| Metric | [Baseline](evaluation/baseline.jsonl) | [List parser](evaluation/citation-parser.jsonl) |
-| --- | ---: | ---: |
-| Retrieval hit@5 | 30/30 (100.0%) | 30/30 (100.0%) |
-| Citation accuracy | 12/30 (40.0%) | 12/30 (40.0%) |
-| Citation precision | 28/69 (40.6%) | 28/69 (40.6%) |
-| Unsupported fallback | 8/10 (80.0%) | 8/10 (80.0%) |
-| Request p50 | 15,226 ms | 9,659 ms |
-| Request p95 | 24,456 ms | 21,695 ms |
+| Metric | [Baseline](evaluation/baseline.jsonl) | [List parser](evaluation/citation-parser.jsonl) | [Background summaries](evaluation/document-summary.jsonl) |
+| --- | ---: | ---: | ---: |
+| Retrieval hit@5 | 30/30 (100.0%) | 30/30 (100.0%) | 30/30 (100.0%) |
+| Citation accuracy | 12/30 (40.0%) | 12/30 (40.0%) | 12/30 (40.0%) |
+| Citation precision | 28/69 (40.6%) | 28/69 (40.6%) | 28/69 (40.6%) |
+| Unsupported fallback | 8/10 (80.0%) | 8/10 (80.0%) | 8/10 (80.0%) |
+| Request p50 | 15,226 ms | 9,659 ms | 12,681 ms |
+| Request p95 | 24,456 ms | 21,695 ms | 31,790 ms |
+| Slowest request | 31,246 ms | 34,468 ms | 69,459 ms |
 
 The list parser run on 2026-12-30 used the same machine, models and questions. All 40 searches and citation lists matched the baseline. None of the returned document answers used a leading bullet or list number. The [integration tests](tests/DocuMind.IntegrationTests/DocumentPipelineTests.cs) exercise those formats with controlled model fragments. These two runs alone cannot attribute the timing difference to the parser.
 
 Reproduce the comparison offline with `python scripts/evaluate.py --report evaluation/citation-parser.jsonl --compare evaluation/baseline.jsonl`.
+
+The summary run on 2026-12-30 used the same host, models and 40 questions while the worker processed the five uploaded files. All retrieval lists, citation lists and answer sources matched the list parser run. Median and p95 latency increased. A summary prompt already running on the shared CPU can delay chat even with foreground priority. These timings come from one run per revision. Compare them with `python scripts/evaluate.py --report evaluation/document-summary.jsonl --compare evaluation/citation-parser.jsonl`.
+
+The 40 questions measure factual retrieval and fallback. They do not score summary quality. A separate six-page Docker check returned identical summary text over JSON and SSE with citations on pages 1, 3 and 5. The ten-page integration test checks that every chunk reaches the map step, including text beyond the original 180-character preview.
 
 The expected page appeared in all 30 searches, but 18 answers missed the strict citation check. Two unsupported questions received document citations. The model cited the hotel allowance for a train fare question and assigned responsibility for return shipping without evidence. Even a correctly labeled general response can invent details, as in the visitor parking fee example.
 
@@ -378,7 +383,15 @@ To test both sources using the simulated server, run `dotnet test tests/DocuMind
 | `/api/chat/stream` | SSE `token` events with `text` and `answerSource`, then a final `[CITATIONS]` event containing a JSON array. |
 | `/api/chat/diagram` | When enabled, downloads an SVG of the cited process steps. Returns 404 when disabled and 422 when no evidence is found. |
 
-For a brief overview, select one completed document with `documentId`. When ordinary retrieval finds no matches, the API compares the question's meaning to summary, general conversation and detail concepts. If it identifies a summary request and only one file is in scope, it samples up to five excerpts of 180 characters each across the file. This limits processing time on CPU hosts and can miss details. Ask a specific follow-up for individual clauses or facts. Detail questions still use the full matching chunks.
+### Whole-document summaries
+
+Ask `Summarize this document` with a completed file's `documentId`. With a single completed file in scope, the API also recognizes overview requests such as `what is this pdf about?`. Other questions still search the matching passages first. When search returns no matches, the existing semantic check can recognize a paraphrased overview request.
+
+The API queues summary work in PostgreSQL when ingestion completes. An older document gets a work item on its first overview request. A separate worker reads every chunk in order, summarizes groups of at most three and combines the results in a tree. It keeps original chunk references and includes a supported point from any top-level section the final model response omitted. The summary is brief and can omit details. Check the cited pages or ask a specific follow-up.
+
+While generation is pending, the API can still return the earlier sampled overview, which uses up to five 180-character excerpts. Once the full summary is ready, both JSON and streaming requests reuse the stored text in the document's language. The cache key changes so an earlier preview cannot hide a completed summary. There is no new response field or polling endpoint.
+
+The single summary worker waits for two seconds of idle time after ingestion and interactive model calls before starting another prompt. A prompt already in progress can still delay a new request. Continuous traffic can postpone summary generation. Interrupted work restarts from the beginning. A failed summary retries with increasing delays up to an hour without changing the document's ingestion status. Deleting a document also deletes its summary or pending work item.
 
 Factual questions use a cosine distance threshold strictly below 0.45 by default. Search returns up to five matches and breaks distance ties using lexical relevance. The model identifies sources by number. The application resolves those numbers to stored metadata and omits lines with unknown source numbers. Review the excerpts to verify the meaning of each claim.
 
@@ -396,6 +409,7 @@ Defaults are in [appsettings.json](src/DocuMind.API/appsettings.json). Override 
 | `AIProvider__Mode` | `Ollama` by default. Opt in to `GeminiFreeTier` or `OpenAICompatible` to send questions and retrieved text to an external chat provider. Embeddings still use Ollama. |
 | `AIProvider__CloudEndpoint` | Defaults to the [Gemini OpenAI-compatible endpoint](https://ai.google.dev/gemini-api/docs/openai). Set the provider's HTTPS base URL for other providers. |
 | `AIProvider__CloudChatModel`, `AIProvider__ApiKey` | Both required for external chat. Choose a model covered by your provider's free quota. Keep the key outside source control. There is no automatic failover or spending limit. |
+| `AIProvider__EnableCloudSummaries` | Local Ollama summaries are automatic. With a cloud chat provider, the default `false` leaves full summaries pending and retains the sampled overview. Enable only if the configured provider may receive all chunks of uploaded documents, including pending work. |
 | `AIProvider__EnableDiagrams` | Defaults to false. Setting it to true allows explicit diagram requests to send generated step labels to [Kroki](https://kroki.io/) for SVG rendering. Labels may contain confidential text. |
 
 ## License
