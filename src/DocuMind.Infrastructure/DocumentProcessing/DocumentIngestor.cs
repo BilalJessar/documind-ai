@@ -60,7 +60,10 @@ public sealed class DocumentIngestor(
             if (index == 0)
                 document.MarkAsFailed("No readable text found. Check the scan quality and OCR language, or upload a text-based file.");
             else
+            {
                 document.MarkAsCompleted(index);
+                db.DocumentSummaries.Add(new DocumentSummary { DocumentId = document.Id });
+            }
             // A single EF Core transaction publishes the chunks and completed status together.
             await db.SaveChangesAsync(cancellationToken);
         }

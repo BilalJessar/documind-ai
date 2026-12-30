@@ -22,6 +22,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SignupCount> SignupCounts => Set<SignupCount>();
     public DbSet<Document> Documents => Set<Document>();
     public DbSet<DocumentChunk> DocumentChunks => Set<DocumentChunk>();
+    public DbSet<DocumentSummary> DocumentSummaries => Set<DocumentSummary>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
     public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
 
@@ -32,6 +33,17 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         modelBuilder.Entity<Document>().HasQueryFilter(d => d.TenantId == TenantId);
         modelBuilder.Entity<DocumentChunk>().HasQueryFilter(c =>
             Documents.Any(d => d.Id == c.DocumentId && d.TenantId == TenantId));
+        modelBuilder.Entity<DocumentSummary>(summary =>
+        {
+            summary.ToTable("document_summaries");
+            summary.HasKey(s => s.DocumentId);
+            summary.Property(s => s.DocumentId).ValueGeneratedNever();
+            summary.Property(s => s.Content).HasColumnType("jsonb");
+            summary.HasIndex(s => s.NextAttemptUtc);
+            summary.HasOne<Document>().WithOne().HasForeignKey<DocumentSummary>(s => s.DocumentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            summary.HasQueryFilter(s => Documents.Any(d => d.Id == s.DocumentId && d.TenantId == TenantId));
+        });
 
         modelBuilder.Entity<Developer>(developer =>
         {
