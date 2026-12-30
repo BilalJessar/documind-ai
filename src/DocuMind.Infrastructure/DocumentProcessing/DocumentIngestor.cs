@@ -1,6 +1,7 @@
 using DocuMind.Application.Abstractions;
 using DocuMind.Domain.Entities;
 using DocuMind.Domain.Enums;
+using DocuMind.Infrastructure.AI;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +12,8 @@ public sealed class DocumentIngestor(
     IEnumerable<ITextExtractor> extractors,
     ITextChunker chunker,
     IEmbeddingGenerator embeddings,
-    DocumentStorage storage)
+    DocumentStorage storage,
+    InferenceActivity activity)
 {
     private const int BatchSize = 10;
 
@@ -22,6 +24,7 @@ public sealed class DocumentIngestor(
         var document = await queued.SingleOrDefaultAsync(cancellationToken);
         if (document?.Status != DocumentStatus.Pending) return;
 
+        using var foreground = activity.BeginForeground();
         document.MarkAsProcessing();
         try
         {

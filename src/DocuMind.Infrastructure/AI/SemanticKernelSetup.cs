@@ -44,6 +44,9 @@ public static class SemanticKernelSetup
         kernel.AddOpenAIChatCompletion(cloud ? options.CloudChatModel! : options.ChatModel, chat);
 
         services.AddDocumentIngestion<SemanticKernelEmbeddings>(storageRoot);
+        // Selecting a cloud chat provider alone must not send every upload to it.
+        if (!cloud || options.EnableCloudSummaries)
+            services.AddHostedService<SummaryWorker>();
         services.AddScoped<IVectorStore, VectorStoreRepository>();
         services.AddHttpClient<IDiagramClient, KrokiDiagramClient>(client =>
             client.BaseAddress = new Uri("https://kroki.io/"))

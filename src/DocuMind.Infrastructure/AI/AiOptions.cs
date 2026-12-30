@@ -13,6 +13,7 @@ public sealed class AiOptions
     public double MaxDistance { get; init; } = 0.45;
     public int TopK { get; init; } = 5;
     public bool EnableDiagrams { get; init; }
+    public bool EnableCloudSummaries { get; init; }
 
     public void Validate()
     {
