@@ -1,3 +1,12 @@
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS frontend
+WORKDIR /frontend
+COPY frontend/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/index.html frontend/tsconfig.json frontend/vite.config.ts ./
+COPY frontend/public/ public/
+COPY frontend/src/ src/
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 ARG TARGETARCH
 WORKDIR /source
@@ -17,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV Ocr__Enabled=true
 WORKDIR /app
 COPY --from=build /publish/ ./
+COPY --from=frontend /frontend/dist/ ./wwwroot/app/
 COPY deploy/release.py deploy/status.py deploy/test_release.py deploy/documind.conf deploy/backup.sh deploy/export-swagger.sh /release/
 USER app
 EXPOSE 8080

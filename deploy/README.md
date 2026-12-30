@@ -1,5 +1,7 @@
 # Linux deployment
 
+The API image serves the document workspace at `/app/` when developer access is enabled. The Nginx template proxies this prefix to the API. After deployment, open `/app/documents` directly, confirm that signing in with an application key survives reload, and check the browser console for CSP errors. Swagger and the workspace share the application session. The owner dashboard uses its own session.
+
 The `documind-prod` Compose project runs a pinned API and Ollama release, PostgreSQL with pgvector, and Redis. It binds the API to `127.0.0.1:5080` on the server. The developer dashboard is at `/developer`. The optional Nginx virtual host provides public HTTPS and key-protected Swagger documentation. The production API stays in Production mode.
 
 ## First installation

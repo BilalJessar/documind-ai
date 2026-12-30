@@ -190,6 +190,34 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
     }
 
     [Fact]
+    public async Task Workspace_fallback_is_scoped_to_app_and_keeps_the_static_file_policy()
+    {
+        var root = Path.Combine(fixture.StorageRoot, "test-webroot");
+        Directory.CreateDirectory(Path.Combine(root, "app"));
+        const string html = "<!doctype html><title>Workspace</title>";
+        await File.WriteAllTextAsync(Path.Combine(root, "app", "index.html"), html);
+        await using var enabled = factory.WithWebHostBuilder(host => host.UseWebRoot(root));
+        using var client = enabled.CreateClient();
+        foreach (var path in new[] { "/app/", "/app/documents", "/app/chat?document=example" })
+        {
+            using var response = await client.GetAsync(path);
+            response.EnsureSuccessStatusCode();
+            Assert.Equal(html, await response.Content.ReadAsStringAsync());
+            var policy = response.Headers.GetValues("Content-Security-Policy").Single();
+            Assert.Contains("default-src 'self'", policy);
+            Assert.DoesNotContain("unsafe-inline", policy);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+        }
+        foreach (var path in new[] { "/app/missing.js", "/api/v1/missing", "/developer/missing" })
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(Docs)).StatusCode);
+        await using var disabled = fixture.CreateApi(model.Endpoint).WithWebHostBuilder(host => host.UseWebRoot(root));
+        using var demo = disabled.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await demo.GetAsync("/app/chat")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await demo.GetAsync("/app/index.html")).StatusCode);
+    }
+
+    [Fact]
     public async Task Dashboard_and_swagger_authorization_follow_the_access_mode()
     {
         using var client = factory.CreateClient();

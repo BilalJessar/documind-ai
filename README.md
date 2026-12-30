@@ -181,7 +181,7 @@ $workspace.ownerToken | Set-Clipboard
 
 Save this one-time owner token privately. Open the [developer dashboard](http://127.0.0.1:5080/developer), paste the token, name a key and choose **Create key**. Save the application key immediately. Copying a credential places it on the system clipboard.
 
-The dashboard and Swagger remember separate sign-ins across page reloads and browser restarts. Each uses an HttpOnly, SameSite=Strict cookie with a random session ID and a renewable 365-day lifetime. Production requires HTTPS. Signing out ends that session across tabs in the same browser. Sign out of both tools on shared devices. Clearing cookies, using a new browser, a long period of inactivity, owner token rotation or key revocation can require signing in again. New keys are still displayed only once.
+The workspace and Swagger share an application session. The dashboard uses a separate owner session. Each uses an HttpOnly, SameSite=Strict cookie with a random session ID and a renewable 365-day lifetime. Production requires HTTPS. Signing out ends that session across tabs in the same browser. Sign out of both roles on shared devices. Clearing cookies, using a new browser, a long period of inactivity, owner token rotation or key revocation can require signing in again. New keys are still displayed only once.
 
 | Bearer credential | Access |
 | --- | --- |
@@ -329,6 +329,16 @@ dotnet ef database update --project src/DocuMind.Infrastructure --startup-projec
 ```
 
 Use `docker compose stop` to stop both services while retaining PostgreSQL data.
+
+## Document workspace
+
+With [developer access](#developer-access) enabled, open [the local workspace](http://127.0.0.1:5080/app/) and sign in with an application key. Docker builds the React client into the API image. The anonymous demo does not serve the workspace.
+
+- **Documents** accepts one PDF, DOCX or TXT file at a time. The page checks for updates every 12 seconds while files on the current page are pending or processing. Use **Reprocess** to retry failed files. Deleting a file also removes its summary.
+- **Chat** searches completed files. Choose **Chat** on a document row to ask about just that file. Expand a citation for its original text. Each question is independent, and leaving the conversation clears the on-screen transcript.
+- **Manage keys** opens the owner dashboard. Sign in there with the owner token.
+
+For frontend development, run the API on `127.0.0.1:5080` with developer access enabled. Use Node 22.12 or newer in `frontend/`. Run `npm ci` and `npm run dev`, then open `/app/` on the printed Vite URL. Vite proxies the API, dashboard and Swagger on that origin. Run `npm run lint`, `npm test` and `npm run build` before submitting changes. Check the production bundle and CSP through the Docker API.
 
 ## Ingestion behavior
 

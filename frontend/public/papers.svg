@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 540 382" fill="none">
+  <defs>
+    <linearGradient id="low" x2=".8" y2=".65">
+      <stop stop-color="#443175"/><stop offset=".55" stop-color="#34236B"/><stop offset="1" stop-color="#9769FC"/>
+    </linearGradient>
+    <linearGradient id="mid" x2="1" y2=".35">
+      <stop stop-color="#AF99FF"/><stop offset=".48" stop-color="#6840DA"/><stop offset="1" stop-color="#AE86FF"/>
+    </linearGradient>
+    <linearGradient id="paper" x1=".1" y1=".1" x2=".9" y2="1">
+      <stop stop-color="#FFF"/><stop offset=".67" stop-color="#E8E4FF"/><stop offset="1" stop-color="#B8A3FF"/>
+    </linearGradient>
+    <linearGradient id="bubble" x2=".4" y2="1">
+      <stop stop-color="#FFF"/><stop offset="1" stop-color="#8DE7FF"/>
+    </linearGradient>
+    <radialGradient id="pool"><stop stop-color="#9862FE" stop-opacity=".68"/><stop offset="1" stop-color="#824BFF" stop-opacity="0"/></radialGradient>
+    <path id="sheet" d="M84 161Q72 154 85 147L293 39Q304 33 315 39L457 111Q471 118 458 125L248 235Q238 240 228 235Z"/>
+    <path id="edge" d="M79 154Q79 159 86 162L228 236Q238 241 249 235L458 125Q465 122 464 117V125Q464 129 458 132L249 242Q238 248 228 243L86 170Q79 167 79 161Z"/>
+    <path id="star" d="M0-16Q1-1 14 0Q1 2 0 16Q-2 1-14 0Q-1-1 0-16Z"/>
+  </defs>
+  <ellipse fill="url(#pool)" rx="260" ry="95" cx="268" cy="282"/>
+  <g stroke="#B9A7FF" stroke-width="1.25">
+    <path opacity=".44" d="m80 210-49 25q-20 10 0 20l132 68h38m223-140 80-42q20-11 0-21l-87-45h-35"/>
+    <path opacity=".6" stroke-dasharray="4 6" d="m368 275 53 28h49m-286-184-60-32H61"/>
+    <circle cx="55" cy="87" r="5"/><circle cx="475" cy="303" r="5"/>
+    <use xlink:href="#edge" y="87" fill="#5136A6"/>
+    <use xlink:href="#sheet" y="87" fill="url(#low)"/>
+    <use xlink:href="#edge" y="45" fill="#7040F9"/>
+    <use xlink:href="#sheet" y="45" fill="url(#mid)"/>
+    <use xlink:href="#edge" fill="#9D85FB"/>
+    <use xlink:href="#sheet" fill="url(#paper)" stroke="#FFF" stroke-width="2"/>
+  </g>
+  <g transform="matrix(.87 -.46 .87 .45 124 154)" stroke-linecap="round">
+    <rect x="6" y="0" width="35" height="35" rx="8" fill="#7953EA"/>
+    <path d="M14 10h18M14 17h18m-18 7h9" stroke="white" stroke-width="3"/>
+    <path d="M55 9h115" stroke="#7454DC" stroke-width="10"/>
+    <path d="M55 26h62M10 55h186M10 74h186M10 93h109M10 126h93" stroke="#B3A1FB" stroke-width="7"/>
+    <path d="M10 111h166" stroke="#9D80F2" stroke-width="7"/>
+  </g>
+  <g transform="translate(360 84) skewY(-13)">
+    <path d="M0 24Q0 0 23 0H85Q106 0 106 23V56Q106 77 85 77H44L17 97V76Q0 73 0 54Z" fill="#4581EA" transform="translate(-6 4)"/>
+    <path d="M0 24Q0 0 23 0H85Q106 0 106 23V56Q106 77 85 77H44L17 97V76Q0 73 0 54Z" fill="url(#bubble)" stroke="white" stroke-width="2"/>
+    <g fill="#4733AD"><circle cx="31" cy="39" r="6"/><circle cx="53" cy="39" r="6"/><circle cx="75" cy="39" r="6"/></g>
+  </g>
+  <g fill="#EEE9FF"><use xlink:href="#star" x="167" y="54"/><use xlink:href="#star" x="443" y="250"/><use xlink:href="#star" x="62" y="182"/></g>
+  <g fill="#96F3FF"><circle cx="186" cy="34" r="3"/><circle cx="482" cy="52" r="4"/><circle cx="110" cy="281" r="4"/></g>
+</svg>

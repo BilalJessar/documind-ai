@@ -109,7 +109,7 @@ if (access.Enabled)
 {
     app.MapBrowserSessions();
     app.MapGet("/developer", () => Results.Redirect("/developer/index.html")).ExcludeFromDescription();
-    app.UseStaticFiles(new StaticFileOptions
+    var files = new StaticFileOptions
     {
         OnPrepareResponse = file =>
         {
@@ -120,7 +120,9 @@ if (access.Enabled)
             headers.XContentTypeOptions = "nosniff";
             headers.CacheControl = "no-store";
         }
-    });
+    };
+    app.UseStaticFiles(files);
+    app.MapFallbackToFile("/app/{*path:nonfile}", "app/index.html", files);
 }
 if (app.Environment.IsDevelopment())
 {
