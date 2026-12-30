@@ -10,7 +10,8 @@ using Npgsql;
 
 namespace DocuMind.Infrastructure.DocumentProcessing;
 
-public sealed class DocumentService(ApplicationDbContext db, DocumentStorage storage, IIngestionQueue queue)
+public sealed class DocumentService(ApplicationDbContext db, DocumentStorage storage, IIngestionQueue queue,
+    WorkspaceLimits limits)
     : IDocumentService
 {
     private static readonly Expression<Func<Document, DocumentInfo>> Project = d =>
@@ -27,8 +28,22 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
             return new(UploadStatus.Invalid, Error: "Choose a non-empty PDF, DOCX or text file matching its extension.");
 
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(content, token)).ToLowerInvariant();
+        // Serialize admission per workspace. Read usage after acquiring the lock so the
+        // next upload sees the previous commit, even when it uses another API key.
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(714302, hashtext({db.TenantId}::text))", token);
         var existing = await ByHash(hash, token);
         if (existing is not null) return new(UploadStatus.Duplicate, existing);
+
+        // The tenant filter scopes both totals. Failed uploads still retain their originals.
+        var usage = await db.Documents.GroupBy(d => d.TenantId)
+            .Select(g => new { Count = g.Count(), Bytes = g.Sum(d => d.FileSizeBytes) })
+            .SingleOrDefaultAsync(token);
+        if (usage?.Count >= limits.MaxDocuments)
+            return new(UploadStatus.WorkspaceFull, Error: "Workspace document limit reached.");
+        if (content.Length > limits.MaxStorageBytes - (usage?.Bytes ?? 0))
+            return new(UploadStatus.WorkspaceFull, Error: "Workspace storage limit exceeded.");
 
         var document = new Document(name, mime, content.Length, hash) { TenantId = db.TenantId };
         var path = storage.PathFor(document.Id);
@@ -50,12 +65,14 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
         {
             db.Documents.Add(document);
             await db.SaveChangesAsync(token);
+            // Never wait for the bounded queue while holding the workspace lock.
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
                { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_documents_tenant_id_file_hash_sha256" })
         {
-            // Concurrent uploads can both pass the pre-check.
             File.Delete(path);
+            await transaction.RollbackAsync(CancellationToken.None);
             return new(UploadStatus.Duplicate, await ByHash(hash, token));
         }
         catch
@@ -94,6 +111,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
 
         var error = document.ErrorMessage;
         var processed = document.ProcessedAtUtc;
+        var retries = document.RecoveryRetries;
         document.Requeue();
         try
         {
@@ -112,6 +130,7 @@ public sealed class DocumentService(ApplicationDbContext db, DocumentStorage sto
             await db.Documents.Where(d => d.Id == id && d.Status == DocumentStatus.Pending)
                 .ExecuteUpdateAsync(update => update
                     .SetProperty(d => d.Status, DocumentStatus.Failed)
+                    .SetProperty(d => d.RecoveryRetries, retries)
                     .SetProperty(d => d.ProcessedAtUtc, processed)
                     .SetProperty(d => d.ErrorMessage, error), CancellationToken.None);
             throw;

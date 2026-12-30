@@ -26,6 +26,8 @@ public sealed class Document : BaseEntity
     public long FileSizeBytes { get; private set; }
     public string FileHashSha256 { get; private set; }
     public DocumentStatus Status { get; private set; } = DocumentStatus.Pending;
+    // Null is the original attempt, including rows created before retry tracking.
+    public int? RecoveryRetries { get; private set; }
     public string? ErrorMessage { get; private set; }
     public int TotalChunks { get; private set; }
     public DateTime CreatedAtUtc { get; private set; } = DateTime.UtcNow;
@@ -41,6 +43,7 @@ public sealed class Document : BaseEntity
     {
         RequireStatus(DocumentStatus.Failed);
         Status = DocumentStatus.Pending;
+        RecoveryRetries = null;
         ErrorMessage = null;
         ProcessedAtUtc = null;
         TotalChunks = 0;

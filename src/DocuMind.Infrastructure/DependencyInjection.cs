@@ -5,6 +5,7 @@ using DocuMind.Infrastructure.DocumentProcessing;
 using DocuMind.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DocuMind.Infrastructure;
 
@@ -21,6 +22,7 @@ public static class DependencyInjection
         where TGenerator : class, IEmbeddingGenerator
     {
         services.AddSingleton(new DocumentStorage(storageRoot));
+        services.TryAddSingleton<WorkspaceLimits>();
         services.AddSingleton<InferenceActivity>();
         services.AddSingleton<IIngestionQueue, IngestionQueue>();
         services.AddScoped<IDocumentService, DocumentService>();

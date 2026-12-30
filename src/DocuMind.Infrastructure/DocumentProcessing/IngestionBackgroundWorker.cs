@@ -11,6 +11,7 @@ namespace DocuMind.Infrastructure.DocumentProcessing;
 public sealed class IngestionBackgroundWorker(
     IIngestionQueue queue,
     IServiceScopeFactory scopes,
+    WorkspaceLimits limits,
     ILogger<IngestionBackgroundWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -48,9 +49,23 @@ public sealed class IngestionBackgroundWorker(
             await db.DocumentChunks.IgnoreQueryFilters()
                 .Where(c => interrupted.Any(d => d.Id == c.DocumentId))
                 .ExecuteDeleteAsync(token);
-            await interrupted.ExecuteUpdateAsync(update =>
-                update.SetProperty(d => d.Status, DocumentStatus.Pending), token);
+            // Only an interrupted attempt consumes another retry. Pending work can
+            // wait across many restarts without ever reaching the single reader.
+            var max = limits.MaxRecoveryRetries;
+            var exhausted = await documents.Where(d =>
+                    (d.Status == DocumentStatus.Processing && (d.RecoveryRetries ?? 0) >= max) ||
+                    (d.Status == DocumentStatus.Pending && d.RecoveryRetries > max))
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(d => d.Status, DocumentStatus.Failed)
+                    .SetProperty(d => d.TotalChunks, 0)
+                    .SetProperty(d => d.ProcessedAtUtc, DateTime.UtcNow)
+                    .SetProperty(d => d.ErrorMessage, "Startup recovery retry limit reached. Reprocess the document to try again."), token);
+            await interrupted.ExecuteUpdateAsync(update => update
+                .SetProperty(d => d.RecoveryRetries, d => (d.RecoveryRetries ?? 0) + 1)
+                .SetProperty(d => d.Status, DocumentStatus.Pending), token);
             await transaction.CommitAsync(token);
+            if (exhausted > 0)
+                logger.LogWarning("{Count} documents reached the startup recovery retry limit of {Limit}.", exhausted, max);
 
             return await documents.Where(d => d.Status == DocumentStatus.Pending)
                 .OrderBy(d => d.CreatedAtUtc).ThenBy(d => d.Id)

@@ -68,6 +68,70 @@ public sealed class DeveloperAccessTests(PostgresFixture fixture) : IAsyncLifeti
     private async Task<HttpClient> Application(HttpClient owner) =>
         Client((await Create(owner, Keys, "sample")).GetProperty("apiKey").GetString()!);
 
+    [Theory]
+    [InlineData("1", "100", "Workspace document limit reached.")]
+    [InlineData("10", "4", "Workspace storage limit exceeded.")]
+    public async Task Concurrent_uploads_share_capacity_across_keys_but_not_workspaces(
+        string count, string bytes, string expected)
+    {
+        factory = factory.WithWebHostBuilder(host =>
+        {
+            host.UseSetting("WorkspaceLimits:MaxDocuments", count);
+            host.UseSetting("WorkspaceLimits:MaxStorageBytes", bytes);
+        });
+        using var owner = await Owner("Limited");
+        using var a = await Application(owner);
+        using var b = Client((await Create(owner, Keys, "second")).GetProperty("apiKey").GetString()!);
+        var files = new[] { "left"u8.ToArray(), "next"u8.ToArray() };
+        var results = await Task.WhenAll(Upload(a, "a.txt", "text/plain", files[0]),
+            Upload(b, "b.txt", "text/plain", files[1], Docs));
+        using var accepted = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Accepted);
+        using var rejected = Assert.Single(results, r => r.StatusCode == HttpStatusCode.Conflict);
+        Assert.Equal(expected, (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        var id = (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        Assert.Equal(1, (await b.GetFromJsonAsync<JsonElement>(Docs)).GetProperty("total").GetInt32());
+        using var duplicate = await Upload(b, "copy.txt", "text/plain", files[Array.IndexOf(results, accepted)]);
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal(id, (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("documentId").GetGuid());
+
+        using var other = await Owner("Independent");
+        using var app = await Application(other);
+        using var independent = await Upload(app, "other.txt", "text/plain", files[0], Docs);
+        Assert.Equal(HttpStatusCode.Accepted, independent.StatusCode);
+        using var deleted = await a.DeleteAsync($"{Docs}/{id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        using var replacement = await Upload(b, "new.txt", "text/plain", "more"u8.ToArray(), Docs);
+        Assert.Equal(HttpStatusCode.Accepted, replacement.StatusCode);
+        (await app.DeleteAsync(independent.Headers.Location)).EnsureSuccessStatusCode();
+        (await b.DeleteAsync(replacement.Headers.Location)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Lower_storage_limit_preserves_existing_files_and_blocks_only_new_uploads()
+    {
+        using var owner = await Owner("Existing files");
+        using var app = await Application(owner);
+        var id = await Add(app, "existing.txt");
+        var key = app.DefaultRequestHeaders.Authorization!.Parameter!;
+        await factory.DisposeAsync();
+        factory = CreateFactory().WithWebHostBuilder(host => host.UseSetting("WorkspaceLimits:MaxStorageBytes", "5"));
+        using var reconnected = Client(key);
+        using var blocked = await Upload(reconnected, "new.txt", "text/plain", "a"u8.ToArray());
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        var info = await reconnected.GetFromJsonAsync<JsonElement>($"{Docs}/{id}");
+        Assert.Equal("existing.txt", info.GetProperty("fileName").GetString());
+        Assert.True(info.GetProperty("fileSizeBytes").GetInt64() > 5);
+        (await reconnected.DeleteAsync($"{Docs}/{id}")).EnsureSuccessStatusCode();
+        using var first = await Upload(reconnected, "a.txt", "text/plain", "ab"u8.ToArray());
+        using var second = await Upload(reconnected, "b.txt", "text/plain", "cde"u8.ToArray());
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        using var overflow = await Upload(reconnected, "extra.txt", "text/plain", "f"u8.ToArray(), Docs);
+        Assert.Equal(HttpStatusCode.Conflict, overflow.StatusCode);
+        (await reconnected.DeleteAsync(first.Headers.Location)).EnsureSuccessStatusCode();
+        (await reconnected.DeleteAsync(second.Headers.Location)).EnsureSuccessStatusCode();
+    }
+
     [Fact]
     public async Task Legacy_summary_is_requested_once_in_its_workspace_and_survives_restart()
     {

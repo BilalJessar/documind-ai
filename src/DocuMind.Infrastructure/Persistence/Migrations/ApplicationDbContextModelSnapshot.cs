@@ -258,6 +258,10 @@ namespace DocuMind.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("processed_at_utc");
 
+                    b.Property<int?>("RecoveryRetries")
+                        .HasColumnType("integer")
+                        .HasColumnName("recovery_retries");
+
                     b.Property<string>("Status")
                         .IsConcurrencyToken()
                         .IsRequired()
