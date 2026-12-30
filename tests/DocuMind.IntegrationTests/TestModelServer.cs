@@ -19,6 +19,7 @@ internal sealed class TestModelServer : IAsyncDisposable
     public Func<int, int>? EmbeddingStatus { get; set; }
     public string[] Installed { get; set; } = ["nomic-embed-text:latest", "llama3.2:latest"];
     public Func<JsonElement, string[]>? DocumentReply { get; set; }
+    public Func<JsonElement, CancellationToken, Task<string>>? SummaryReply { get; set; }
     public Task? ContinueAfterFirstPart { get; set; }
     public string Endpoint => model.Urls.Single();
 
@@ -69,7 +70,19 @@ internal sealed class TestModelServer : IAsyncDisposable
             var prompt = history[1].GetProperty("content").GetString()!;
             http.Response.ContentType = "text/event-stream";
             string[] parts;
-            if (!prompt.StartsWith('{'))
+            if (prompt.StartsWith("{\"task\":", StringComparison.Ordinal))
+            {
+                // Separate background inference from the existing interactive chat counters.
+                using var request = JsonDocument.Parse(prompt);
+                Assert.Equal("json_schema", body.GetProperty("response_format").GetProperty("type").GetString());
+                if (SummaryReply is null)
+                {
+                    http.Response.StatusCode = 503;
+                    return;
+                }
+                parts = [await SummaryReply(request.RootElement, http.RequestAborted)];
+            }
+            else if (!prompt.StartsWith('{'))
             {
                 Interlocked.Increment(ref generalCalls);
                 Assert.DoesNotContain("Payment within 30 days", history.ToString());

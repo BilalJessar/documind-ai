@@ -314,6 +314,159 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Whole_document_summary_maps_every_chunk_and_reuses_the_reduced_sources()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = Enumerable.Range(1, 10).Select(i => new string('x', 220) + $" End of page {i}").ToArray();
+        var mapped = new List<string>();
+        var reductions = 0;
+        _model.SummaryReply = async (request, token) =>
+        {
+            started.TrySetResult();
+            await resume.Task.WaitAsync(token);
+            var texts = request.GetProperty("excerpts").EnumerateArray()
+                .Select(e => e.GetProperty("text").GetString()!).ToArray();
+            if (request.GetProperty("task").GetString() == "map")
+            {
+                Assert.InRange(texts.Length, 1, 3);
+                mapped.AddRange(texts);
+                texts = texts.Select(s => s.TrimStart('x', ' ')).ToArray();
+            }
+            else
+            {
+                Assert.InRange(texts.Length, 2, 6);
+                reductions++;
+            }
+            return JsonSerializer.Serialize(new
+            {
+                Subject = new { Source = 1, Text = texts[0] },
+                Detail = new { Source = texts.Length, Text = texts[^1] }
+            });
+        };
+        _model.DocumentReply = _ =>
+            ["""{"Subject":{"Source":1,"Text":"Preview"},"Detail":{"Source":0,"Text":""}}"""];
+        var id = await Add("long.txt", Encoding.UTF8.GetBytes(string.Join('\f', pages)));
+        const string question = "Summarize this document";
+        try
+        {
+            await started.Task.WaitAsync(timeout.Token);
+            // A blocked map call must not occupy the ingestion reader.
+            var other = await Add("other.txt", "New upload"u8.ToArray()).WaitAsync(timeout.Token);
+            using var removed = await _client.DeleteAsync($"/api/documents/{other}");
+            removed.EnsureSuccessStatusCode();
+            _uploads.Remove(other);
+            Assert.Contains("Preview", (await Ask(_client, question, id)).Answer);
+        }
+        finally { resume.TrySetResult(); }
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        while (!await db.DocumentSummaries.AnyAsync(s => s.DocumentId == id && s.Content != null, timeout.Token))
+            await Task.Delay(50, timeout.Token);
+        Assert.Equal(pages, mapped);
+        Assert.True(reductions > 1);
+        var result = await Ask(_client, question, id);
+        Assert.DoesNotContain("Preview", result.Answer);
+        Assert.Contains("End of page 10 [Source: long.txt, Page 10]", result.Answer);
+        Assert.Equal(new[] { 1, 5, 10 }, result.Citations.Select(c => c.PageNumber));
+        Assert.Equal(pages[^1], result.Citations[^1].Snippet);
+        using var stream = await _client.PostAsJsonAsync("/api/v1/chat/stream",
+            new { question = "what is this pdf about?", documentId = id });
+        var events = await stream.Content.ReadAsStringAsync();
+        Assert.Contains("End of page 10", events);
+        Assert.Contains("event: [CITATIONS]", events);
+        Assert.Equal(1, _model.ChatCalls);
+        using var deleted = await _client.DeleteAsync($"/api/documents/{id}");
+        deleted.EnsureSuccessStatusCode();
+        _uploads.Remove(id);
+        Assert.False(await db.DocumentSummaries.IgnoreQueryFilters().AnyAsync(s => s.DocumentId == id));
+    }
+
+    [Fact]
+    public async Task Interrupted_summary_restarts_without_reingesting_the_completed_document()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _model.SummaryReply = async (_, token) =>
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return "";
+        };
+        var id = await Add("resume.txt", "Resume this summary"u8.ToArray());
+        await started.Task.WaitAsync(timeout.Token);
+        _client.Dispose();
+        await _factory.DisposeAsync();
+        _model.SummaryReply = (_, _) => Task.FromResult(
+            """{"Subject":{"Source":1,"Text":"Recovered. Second fact."},"Detail":{"Source":1,"Text":"Recovered."}}""");
+        _factory = fixture.CreateApi(_model.Endpoint);
+        _client = _factory.CreateClient();
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        while (!await db.DocumentSummaries.AnyAsync(s => s.DocumentId == id && s.Content != null, timeout.Token))
+            await Task.Delay(50, timeout.Token);
+        Assert.Equal(1, _model.EmbeddingCalls);
+        Assert.Equal(1, await db.DocumentChunks.CountAsync(c => c.DocumentId == id));
+        var result = await Ask(_client, "Summarize this document", id);
+        Assert.Equal("Recovered. Second fact. [Source: resume.txt, Page 1]", result.Answer);
+    }
+
+    [Fact]
+    public async Task Deleting_a_document_mid_summary_never_recreates_it_or_its_digest()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _model.SummaryReply = async (_, token) =>
+        {
+            started.TrySetResult();
+            await resume.Task.WaitAsync(token);
+            return """{"Subject":{"Source":1,"Text":"Done"},"Detail":{"Source":0,"Text":""}}""";
+        };
+        var id = await Add("temporary.txt", "Temporary"u8.ToArray());
+        try
+        {
+            await started.Task.WaitAsync(timeout.Token);
+            using var deleted = await _client.DeleteAsync($"/api/documents/{id}");
+            deleted.EnsureSuccessStatusCode();
+            _uploads.Remove(id);
+        }
+        finally { resume.TrySetResult(); }
+
+        // Completing the next job proves that the original publish attempt has finished.
+        var next = await Add("after.txt", "After delete"u8.ToArray());
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        while (!await db.DocumentSummaries.AnyAsync(s => s.DocumentId == next && s.Content != null, timeout.Token))
+            await Task.Delay(50, timeout.Token);
+        Assert.False(await db.DocumentSummaries.IgnoreQueryFilters().AnyAsync(s => s.DocumentId == id));
+        Assert.False(await db.Documents.AnyAsync(d => d.Id == id));
+    }
+
+    [Fact]
+    public async Task Invalid_summary_does_not_fail_ingestion_or_block_the_next_document()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+        _model.SummaryReply = (request, _) => Task.FromResult(
+            request.GetProperty("excerpts")[0].GetProperty("text").GetString() == "First"
+                ? """{"Subject":{"Source":9,"Text":"Invented"},"Detail":{"Source":0,"Text":""}}"""
+                : """{"Subject":{"Source":1,"Text":"Next"},"Detail":{"Source":0,"Text":""}}""");
+        var failed = await Add("first.txt", "First"u8.ToArray());
+        var next = await Add("next.txt", "Next"u8.ToArray());
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        while (!await db.DocumentSummaries.AnyAsync(s => s.DocumentId == next && s.Content != null, timeout.Token))
+            await Task.Delay(50, timeout.Token);
+        var row = await db.DocumentSummaries.SingleAsync(s => s.DocumentId == failed);
+        Assert.Null(row.Content);
+        Assert.Equal(1, row.Attempts);
+        Assert.True(row.NextAttemptUtc > DateTime.UtcNow);
+        await WaitForProcessing(failed, "Completed");
+    }
+
+    [Fact]
     public async Task Cited_lists_keep_their_labels_and_source_pages_across_token_boundaries()
     {
         var id = await Add("list.txt", "Alpha\fBeta"u8.ToArray());
