@@ -314,6 +314,67 @@ public class DocumentPipelineTests(PostgresFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cited_lists_keep_their_labels_and_source_pages_across_token_boundaries()
+    {
+        var id = await Add("list.txt", "Alpha\fBeta"u8.ToArray());
+        const string reply = "  - [2] Beta\r\n* [1] Alpha\n•[2] Beta\n12. [1] Alpha\n2) [1] Alpha\n(3) [2] Beta";
+        _model.DocumentReply = _ => reply.Select(c => c.ToString()).ToArray();
+
+        var answer = await Ask(_client, "Show the list", id);
+        Assert.Equal("document", answer.AnswerSource);
+        Assert.Equal("- Beta [Source: list.txt, Page 2]\n* Alpha [Source: list.txt, Page 1]\n" +
+            "• Beta [Source: list.txt, Page 2]\n12. Alpha [Source: list.txt, Page 1]\n" +
+            "2) Alpha [Source: list.txt, Page 1]\n(3) Beta [Source: list.txt, Page 2]", answer.Answer);
+        Assert.Equal(new[] { 2, 1 }, answer.Citations.Select(c => c.PageNumber));
+        Assert.All(answer.Citations, c => Assert.Equal(id, c.DocumentId));
+    }
+
+    [Fact]
+    public async Task Cited_lists_never_treat_a_list_number_or_late_marker_as_a_source()
+    {
+        var id = await Add("list.txt", "Alpha"u8.ToArray());
+        _model.DocumentReply = _ =>
+        [
+            "1. No source\n- [0] Unknown\n* [", "2] Missing\n• [1", "0] Invalid\n",
+            "1) Claim [1]\n- [1]   \n+ [", "1", "\n] Broken\n[1] Alpha\rNo source"
+        ];
+        var answer = await Ask(_client, "Show the list", id);
+        Assert.Equal("Alpha [Source: list.txt, Page 1]", answer.Answer);
+        Assert.Equal(id, Assert.Single(answer.Citations).DocumentId);
+
+        _model.DocumentReply = _ => ["1. Missing\n- [0] Invalid\n2) [1]   "];
+        var fallback = await Ask(_client, "Other items?", id);
+        Assert.Equal("general_ai", fallback.AnswerSource);
+        Assert.Empty(fallback.Citations);
+        Assert.DoesNotContain("Invalid", fallback.Answer);
+    }
+
+    [Fact]
+    public async Task Cited_lists_stream_only_valid_lines_and_one_final_citation_event()
+    {
+        var id = await Add("list.txt", "Alpha and Beta"u8.ToArray());
+        _model.DocumentReply = _ => ["1", ". [", "1", "] Al", "pha\r", "\n- Unsupported\n+ [1", "] Beta"];
+        using var response = await _client.PostAsJsonAsync("/api/v1/chat/stream",
+            new { question = "Show the list", documentId = id });
+        response.EnsureSuccessStatusCode();
+        var events = (await response.Content.ReadAsStringAsync()).Split("\n\n", StringSplitOptions.RemoveEmptyEntries);
+        var text = new StringBuilder();
+        const string token = "event: token\ndata: ";
+        foreach (var item in events[..^1])
+        {
+            Assert.StartsWith(token, item);
+            var part = JsonSerializer.Deserialize<JsonElement>(item[token.Length..]);
+            Assert.Equal("document", part.GetProperty("answerSource").GetString());
+            text.Append(part.GetProperty("text").GetString());
+        }
+        Assert.Equal("1. Alpha [Source: list.txt, Page 1]\n+ Beta [Source: list.txt, Page 1]", text.ToString());
+        const string marker = "event: [CITATIONS]\ndata: ";
+        Assert.StartsWith(marker, events[^1]);
+        var citations = JsonSerializer.Deserialize<JsonElement[]>(events[^1][marker.Length..]);
+        Assert.Equal(id, Assert.Single(citations!).GetProperty("documentId").GetGuid());
+    }
+
+    [Fact]
     public async Task Streaming_flushes_a_token_before_completion_and_ends_with_unique_valid_sources()
     {
         var id = await Add("terms.txt", "First clause and second clause"u8.ToArray());

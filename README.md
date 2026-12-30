@@ -286,14 +286,18 @@ The script uses the separate `documind-eval` project. It binds the API, PostgreS
 
 Local baseline measured on 2026-12-30 against application revision `54a816e` on an Intel Core i7-4700MQ using Docker Desktop (8 logical CPUs, 3.79 GiB). Both models were warm. Ollama used `llama3.2:1b-instruct-q4_K_M` (`22bc6b92eb01`) and `nomic-embed-text` (`0a109f422b47`). The API and search replay used TopK 5 and maximum distance 0.45. A damaged local image cache required repacking the same .NET runtime files into a fresh Docker layer. Timing reflects this local CPU run and will vary across hosts.
 
-| Metric | Baseline |
-| --- | ---: |
-| Retrieval hit@5 | 30/30 (100.0%) |
-| Citation accuracy | 12/30 (40.0%) |
-| Citation precision | 28/69 (40.6%) |
-| Unsupported fallback | 8/10 (80.0%) |
-| Request p50 | 15,226 ms |
-| Request p95 | 24,456 ms |
+| Metric | [Baseline](evaluation/baseline.jsonl) | [List parser](evaluation/citation-parser.jsonl) |
+| --- | ---: | ---: |
+| Retrieval hit@5 | 30/30 (100.0%) | 30/30 (100.0%) |
+| Citation accuracy | 12/30 (40.0%) | 12/30 (40.0%) |
+| Citation precision | 28/69 (40.6%) | 28/69 (40.6%) |
+| Unsupported fallback | 8/10 (80.0%) | 8/10 (80.0%) |
+| Request p50 | 15,226 ms | 9,659 ms |
+| Request p95 | 24,456 ms | 21,695 ms |
+
+The list parser run on 2026-12-30 used the same machine, models and questions. All 40 searches and citation lists matched the baseline. None of the returned document answers used a leading bullet or list number. The [integration tests](tests/DocuMind.IntegrationTests/DocumentPipelineTests.cs) exercise those formats with controlled model fragments. These two runs alone cannot attribute the timing difference to the parser.
+
+Reproduce the comparison offline with `python scripts/evaluate.py --report evaluation/citation-parser.jsonl --compare evaluation/baseline.jsonl`.
 
 The expected page appeared in all 30 searches, but 18 answers missed the strict citation check. Two unsupported questions received document citations. The model cited the hotel allowance for a train fare question and assigned responsibility for return shipping without evidence. Even a correctly labeled general response can invent details, as in the visitor parking fee example.
 
@@ -377,6 +381,8 @@ To test both sources using the simulated server, run `dotnet test tests/DocuMind
 For a brief overview, select one completed document with `documentId`. When ordinary retrieval finds no matches, the API compares the question's meaning to summary, general conversation and detail concepts. If it identifies a summary request and only one file is in scope, it samples up to five excerpts of 180 characters each across the file. This limits processing time on CPU hosts and can miss details. Ask a specific follow-up for individual clauses or facts. Detail questions still use the full matching chunks.
 
 Factual questions use a cosine distance threshold strictly below 0.45 by default. Search returns up to five matches and breaks distance ties using lexical relevance. The model identifies sources by number. The application resolves those numbers to stored metadata and omits lines with unknown source numbers. Review the excerpts to verify the meaning of each claim.
+
+For list answers, the model can put a bullet or a list number before a source marker. For example, `1. [2] Payment is due in 45 days.` keeps the list label `1.` and cites the second retrieved passage. Each line needs its own valid marker. The streaming parser accepts markers split across tokens and sends each used source once in the final `[CITATIONS]` event.
 
 ## AI settings and data sharing
 
