@@ -337,6 +337,20 @@ Use `docker compose stop` to stop both services while retaining PostgreSQL data.
 3. The chunker prefers paragraph and sentence boundaries, using the local cl100k_base tokenizer. It targets up to 500 tokens per chunk with up to 100 tokens of overlap within a page. The embedding model may count tokens differently.
 4. The worker requests up to ten 768-dimensional embeddings per batch. The embedding client retries transient requests up to twice with backoff. Each request has a two-minute network timeout. EF Core commits the chunks and completed status together. Failure clears staged data and records a diagnostic.
 
+### Workspace upload limits
+
+The API applies the following defaults independently to each workspace, including the anonymous local workspace. All application keys in one workspace share capacity. To override a value, set it in the API process environment or the API service's Compose environment and restart the API.
+
+| API setting | Default | Meaning |
+| --- | ---: | --- |
+| `WorkspaceLimits__MaxDocuments` | 200 | Maximum number of retained uploads |
+| `WorkspaceLimits__MaxStorageBytes` | 104857600 | Maximum combined size of the original files (100 MiB) |
+| `WorkspaceLimits__MaxRecoveryRetries` | 3 | Additional attempts after interrupted ingestion. Zero disables automatic retries of interrupted work. |
+
+Document and byte limits must be positive. All statuses count, including failed documents that can be reprocessed. Derived chunks, embeddings and summaries are excluded. A transaction lock serializes upload checks within the workspace. Files that exactly fill the available capacity are accepted. Lowering either limit preserves existing files and allows reading, deleting and reprocessing them.
+
+An upload that would exceed capacity returns HTTP 409 with a problem title of `Workspace document limit reached.` or `Workspace storage limit exceeded.` Delete unneeded documents to free capacity. Duplicate uploads still return the existing document ID with HTTP 409. The 25 MiB per-file limit and daily request quota continue to apply.
+
 ### Scanned PDFs and recovery
 
 Docker includes English, Urdu and Arabic language data. English is the default. Set the API environment variable `Ocr__Languages=eng+urd` or `eng+ara` for mixed-language scans. For a host process, install `pdftoppm` and `tesseract` with the relevant language data on PATH and set `Ocr__Enabled=true`. Native text extraction works without those tools. An OCR timeout gets one additional attempt on that page, with 90 seconds per attempt. Poor scans and empty pages can still yield no text.
@@ -345,7 +359,9 @@ Run `py scripts/local.py test-ocr` against the local Docker demo with developer 
 
 In Swagger, select **POST /api/v1/documents/{id}/reprocess** and enter the failed document ID. The same application key that can read the document can retry it. Poll the returned location until processing ends. The original file, document ID and creation time are preserved. Pending, processing and completed documents cannot be queued again. The unversioned alias also works.
 
-The queue is in memory. On startup the single API instance resets interrupted processing to pending and processes pending documents across workspaces, oldest first. The worker reads those IDs directly from PostgreSQL before consuming the live queue. Recovery runs once per startup. If recovery fails, the worker logs the error and continues with new uploads. Do not run multiple API instances against the same database with this recovery strategy. The storage directory defaults to `.local/uploads` under the API project and can be changed with `StorageRoot`.
+The queue is in memory. Once per startup, the single API instance removes partial chunks from interrupted attempts and schedules eligible documents for another attempt. The worker reads pending IDs directly from PostgreSQL across workspaces, oldest first, before consuming the live queue. Waiting in `Pending` does not use another retry. If recovery fails, the worker logs the error and continues with new uploads. Do not run multiple API instances against the same database with this recovery strategy.
+
+With the default settings, an interrupted original attempt can restart three times. If the third retry is also interrupted, the next startup marks the document `Failed` and records a retry-limit error. A manual reprocess starts a fresh retry budget. Ordinary ingestion errors still fail immediately after their existing request-level retries. The storage directory defaults to `.local/uploads` under the API project and can be changed with `StorageRoot`.
 
 ## Run local chat
 
