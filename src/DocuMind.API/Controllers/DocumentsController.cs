@@ -31,6 +31,7 @@ public sealed class DocumentsController(IDocumentService documents) : Controller
                 Extensions = { ["documentId"] = result.Document?.Id }
             }),
             UploadStatus.TooLarge => Problem(statusCode: 413, title: "The file exceeds 25 MiB."),
+            UploadStatus.WorkspaceFull => Problem(statusCode: 409, title: result.Error),
             _ => Problem(statusCode: 400, title: "Invalid document.", detail: result.Error)
         };
     }

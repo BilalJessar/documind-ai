@@ -34,6 +34,10 @@ if (access.Enabled && (access.AdminToken.Trim().Length is < 32 or > 256 ||
     access.AdminToken.Any(char.IsWhiteSpace) || access.DailyLimit < 1))
     throw new InvalidOperationException("Configure a random DeveloperAccess admin token (32-256 characters) and a positive daily limit.");
 builder.Services.AddSingleton(access);
+var limits = builder.Configuration.GetSection("WorkspaceLimits").Get<WorkspaceLimits>() ?? new();
+if (limits.MaxDocuments < 1 || limits.MaxStorageBytes < 1 || limits.MaxRecoveryRetries < 0)
+    throw new InvalidOperationException("WorkspaceLimits requires positive document and storage limits and non-negative recovery retries.");
+builder.Services.AddSingleton(limits);
 builder.Services.AddAuthentication("Workspace")
     .AddScheme<AuthenticationSchemeOptions, WorkspaceAuthentication>("Workspace", _ => { });
 builder.Services.AddAuthorization();
